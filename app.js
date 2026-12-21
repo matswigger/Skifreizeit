@@ -5,6 +5,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte', 'leihe'];
 const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
+let orga = false;
 let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: [], leihe: []};
 
 /* ---------- Datenzugriff: Supabase oder Demo ---------- */
@@ -15,9 +16,23 @@ if (live) {
   const chk = ({data, error}) => { if (error) throw error; return data; };
   api = {
     async alles() {
+      const {data: sess} = await sb.auth.getSession();
+      orga = !!sess?.session && !!chk(await sb.rpc('ist_orga'));
       const r = await Promise.all(TABELLEN.map(t => sb.from(t).select('*').order('created_at')));
       TABELLEN.forEach((t, i) => S[t] = chk(r[i]));
+      if (orga) {
+        const [w, b] = await Promise.all([sb.from('zimmerwuensche').select('*'), sb.from('bettbelegung').select('*')]);
+        const W = new Map(chk(w).map(x => [x.teilnehmer_id, x])), B = new Map(chk(b).map(x => [x.teilnehmer_id, x.bett_id]));
+        S.teilnehmer = S.teilnehmer.map(p => ({...p, zimmerwuensche: W.get(p.id)?.wuensche || [], bett_vorliebe: W.get(p.id)?.bett_vorliebe || null, bett_id: B.get(p.id) || null}));
+      }
     },
+    async setzeBett(bett, wer) {
+      chk(await sb.from('bettbelegung').delete().eq('bett_id', bett));
+      if (wer) { chk(await sb.from('bettbelegung').delete().eq('teilnehmer_id', wer)); chk(await sb.from('bettbelegung').insert({bett_id: bett, teilnehmer_id: wer})); }
+    },
+    wuensche: async (tid, w, vorliebe) => chk(await sb.rpc('wuensche_setzen', {tid, w, vorliebe})),
+    async login(email, password) { const {error} = await sb.auth.signInWithPassword({email, password}); if (error) throw error; },
+    async logout() { await sb.auth.signOut(); },
     neu: async (t, d) => chk(await sb.from(t).insert(d).select().single()),
     aendern: async (t, id, d) => chk(await sb.from(t).update(d).eq('id', id)),
     loeschen: async (t, id) => chk(await sb.from(t).delete().eq('id', id)),
@@ -48,11 +63,14 @@ if (live) {
     return {teilnehmer: t, autos: a, zimmer: z, betten: b, gerichte: g, leihe: l};
   };
   const D = demo();
+  orga = true;
   api = {
     async alles() { TABELLEN.forEach(t => S[t] = D[t].map(x => ({...x}))); },
+    async setzeBett(bett, wer) { D.teilnehmer.forEach(p => { if (p.bett_id === bett || p.id === wer) p.bett_id = null; }); const p = D.teilnehmer.find(x => x.id === wer); if (p) p.bett_id = bett; },
+    async wuensche(tid, w, vorliebe) { const p = D.teilnehmer.find(x => x.id === tid); if (p) { p.zimmerwuensche = w; p.bett_vorliebe = vorliebe; } },
+    async login() {}, async logout() {},
     async neu(t, d) { const x = {id: uid(), ...d}; D[t].push(x); return x; },
     async aendern(t, id, d) {
-      if (t === 'teilnehmer' && d.bett_id && D.teilnehmer.some(p => p.bett_id === d.bett_id && p.id !== id)) throw {message: 'Das Bett ist schon belegt.'};
       Object.assign(D[t].find(x => x.id === id), d);
     },
     async loeschen(t, id) {
@@ -103,6 +121,9 @@ async function tu(fn) {
 
 /* ---------- Anzeige ---------- */
 function zeichne() {
+  document.body.classList.toggle('orga', orga);
+  $('orga-login').hidden = orga; $('orga-inhalt').hidden = !orga;
+  $('orga-raus').hidden = !orga || !live;
   const T = S.teilnehmer;
   const mitBett = T.filter(p => p.bett_id).length;
   const plaetze = S.autos.reduce((s, a) => s + (+a.freie_plaetze || 0), 0);
@@ -113,7 +134,7 @@ function zeichne() {
     [T.length, 'angemeldet'],
     [`${ski} / ${board}`, 'Ski / Snowboard'],
     [T.filter(p => p.lernen).length, 'wollen was lernen'],
-    [`${mitBett}/${S.betten.length}`, 'Betten vergeben'],
+    ...(orga ? [[`${mitBett}/${S.betten.length}`, 'Betten vergeben']] : []),
     [Math.max(plaetze - belegt, 0), 'freie Mitfahrplätze'],
   ].map(([z, l]) => `<div class="zahl"><b>${esc(z)}</b><span>${l}</span></div>`).join('');
 
@@ -130,7 +151,7 @@ function zeichne() {
       <td>${esc(p.wohnort)}</td>
       <td>${p.anreise || p.abreise ? `${esc(tag(p.anreise))} bis ${esc(tag(p.abreise))}` : ''}</td>
       <td><span class="tag ${kl}">${art}</span></td>
-      <td>${esc(bettText(p.bett_id)) || '<span class="leer">noch keins</span>'}</td>
+      <td class="nur-orga">${esc(bettText(p.bett_id)) || '<span class="leer">noch keins</span>'}</td>
       <td><button class="mini" data-act="person" data-id="${esc(p.id)}">Bearbeiten</button></td></tr>`;
   }).join('') : `<tr><td colspan="7" class="leer">${T.length ? 'Niemand gefunden.' : 'Noch niemand eingetragen. Leg mit „+ Person“ los.'}</td></tr>`;
 
@@ -206,16 +227,17 @@ function zeichne() {
       }).join('') || '<p class="leer">Noch keine Betten.</p>'}
     </article>`;
   }).join('') : '<p class="leer">Noch keine Zimmer angelegt. Leg mit „+ Zimmer“ die Zimmer der Hütte an.</p>';
-  const wl = [...T].filter(p => (p.zimmerwuensche || []).length).sort(nachName);
+  const wl = [...T].filter(p => (p.zimmerwuensche || []).length || p.bett_vorliebe).sort(nachName);
   $('wunschliste').innerHTML = wl.length ? wl.map(p => {
     const zp = zimmerVon(p);
-    const chips = p.zimmerwuensche.map(w => {
+    const chips = (p.zimmerwuensche || []).map(w => {
       const q = finde(w, p.id);
       const kl = q && zp && zimmerVon(q) === zp ? 'ok' : q ? 'da' : 'fehlt';
       const titel = q ? (kl === 'ok' ? 'im selben Zimmer' : q.name + (q.bett_id ? ', schläft in ' + bettText(q.bett_id) : ', noch ohne Bett')) : 'noch nicht zugeordnet';
       return `<span class="w ${kl}" title="${esc(titel)}">${esc(q ? q.name : w)}</span>`;
     }).join('');
-    return `<li><b>${esc(p.name)}</b><span>${chips}</span><button class="mini" data-act="person" data-id="${esc(p.id)}">Bearbeiten</button></li>`;
+    const vl = p.bett_vorliebe ? ` <span class="notiz">Stockbett: ${esc(p.bett_vorliebe)}</span>` : '';
+    return `<li><b>${esc(p.name)}</b><span>${chips}${vl}</span><button class="mini" data-act="person" data-id="${esc(p.id)}">Bearbeiten</button></li>`;
   }).join('') : '<li class="leer">Noch keine Zimmerwünsche eingetragen.</li>';
 
   // Anmeldung
@@ -290,14 +312,15 @@ function personDialog(p = {}) {
     wahl('f-sport', 'Fährt', [['', 'Keine Angabe'], ...Object.entries(SPORT)], p.sportart || '') +
     `<label class="haken"><input type="checkbox" id="f-lernen" ${p.lernen ? 'checked' : ''}> Will noch etwas lernen</label>` +
     feld('f-lnotiz', 'Was lernen?', p.lernen_notiz) +
-    `<label>Zimmerwünsche (bis zu 5)<span class="wuensche">${[0,1,2,3,4].map(i => `<input id="f-w${i}" list="namen" value="${esc((p.zimmerwuensche || [])[i] || '')}" placeholder="Wunsch ${i + 1}">`).join('')}</span></label>` +
+    (!orga ? '' : `<label>Zimmerwünsche (bis zu 5)<span class="wuensche">${[0,1,2,3,4].map(i => `<input id="f-w${i}" list="namen" value="${esc((p.zimmerwuensche || [])[i] || '')}" placeholder="Wunsch ${i + 1}">`).join('')}</span></label>` + wahl('f-vl', 'Stockbett', [['', 'Egal'], ['oben', 'Lieber oben'], ['unten', 'Lieber unten']], p.bett_vorliebe || '')) +
     feld('f-notiz', 'Notiz (z. B. kommt später, Allergien)', p.notiz),
     async () => {
       const d = {name: wert('f-name'), wohnort: leer(wert('f-ort')), anreise: leer(wert('f-an')), abreise: leer(wert('f-ab')), reiseart: wert('f-art'), notiz: leer(wert('f-notiz')),
-        sportart: leer(wert('f-sport')), lernen: $('f-lernen').checked, lernen_notiz: leer(wert('f-lnotiz')), zimmerwuensche: [0,1,2,3,4].map(i => wert('f-w' + i)).filter(Boolean)};
+        sportart: leer(wert('f-sport')), lernen: $('f-lernen').checked, lernen_notiz: leer(wert('f-lnotiz'))};
       if (!d.name) throw {message: 'Bitte einen Namen eingeben.'};
       if (d.reiseart !== 'mitfahrer') d.auto_id = null;
-      if (p.id) await api.aendern('teilnehmer', p.id, d); else await api.neu('teilnehmer', d);
+      const tid = p.id ? (await api.aendern('teilnehmer', p.id, d), p.id) : (await api.neu('teilnehmer', d)).id;
+      if (orga && $('f-w0')) await api.wuensche(tid, [0,1,2,3,4].map(i => wert('f-w' + i)).filter(Boolean), leer(wert('f-vl')));
     },
     p.id && (async () => {
       for (const a of S.autos.filter(a => a.fahrer_id === p.id)) for (const m of S.teilnehmer.filter(m => m.auto_id === a.id)) await api.aendern('teilnehmer', m.id, {auto_id: null});
@@ -388,14 +411,11 @@ function zimmerDialog(z = {}) {
         if (i < bs.length && i < namen.length) { if (bs[i].bezeichnung !== namen[i]) await api.aendern('betten', bs[i].id, {bezeichnung: namen[i]}); }
         else if (i < namen.length) await api.neu('betten', {zimmer_id: id, bezeichnung: namen[i]});
         else {
-          const wer = S.teilnehmer.find(p => p.bett_id === bs[i].id);
-          if (wer) await api.aendern('teilnehmer', wer.id, {bett_id: null});
           await api.loeschen('betten', bs[i].id);
         }
       }
     },
     z.id && (async () => {
-      for (const p of S.teilnehmer.filter(p => bs.some(b => b.id === p.bett_id))) await api.aendern('teilnehmer', p.id, {bett_id: null});
       await api.loeschen('zimmer', z.id);
     }));
 }
@@ -456,8 +476,7 @@ document.addEventListener('change', e => {
     tu(() => api.aendern('teilnehmer', s.value, d));
   }
   if (s.dataset.act === 'bett') tu(async () => {
-    if (s.dataset.alt) await api.aendern('teilnehmer', s.dataset.alt, {bett_id: null});
-    if (s.value) await api.aendern('teilnehmer', s.value, {bett_id: s.dataset.bett});
+    await api.setzeBett(s.dataset.bett, s.value || null);
   }).then(() => s.blur());
 });
 
@@ -470,7 +489,8 @@ $('a-wer').addEventListener('change', () => {
   const sp = document.querySelector(`input[name="a-sport"][value="${p.sportart || 'ski'}"]`); if (sp) sp.checked = true;
   $('a-lernen').checked = !!p.lernen; $('a-lernen-feld').hidden = !p.lernen;
   $('a-lernen-notiz').value = p.lernen_notiz || '';
-  wIds.forEach((id, i) => $(id).value = (p.zimmerwuensche || [])[i] || '');
+  wIds.forEach(id => $(id).value = '');
+  $('a-whinweis').hidden = !p.id;
   $('a-gericht').value = '';
   $('a-senden').textContent = p.id ? 'Änderungen speichern' : 'Anmelden';
 });
@@ -488,13 +508,14 @@ $('anm').addEventListener('submit', async e => {
   if (!name) { fehler.textContent = 'Bitte deinen Namen eintragen.'; return; }
   if (!id && S.teilnehmer.some(p => norm(p.name) === norm(name))) { fehler.textContent = 'Diesen Namen gibt es schon. Wähle ihn oben aus, um deine Angaben zu ändern.'; return; }
   const d = {name, sportart: document.querySelector('input[name="a-sport"]:checked')?.value || null, lernen: $('a-lernen').checked,
-    lernen_notiz: $('a-lernen').checked ? leer(wert('a-lernen-notiz')) : null, zimmerwuensche: wIds.map(wert).filter(Boolean)};
+    lernen_notiz: $('a-lernen').checked ? leer(wert('a-lernen-notiz')) : null};
+  const wue = wIds.map(wert).filter(Boolean), vl = document.querySelector('input[name="a-vl"]:checked')?.value || '';
   const btn = $('a-senden'); btn.disabled = true;
   try {
-    if (id) await api.aendern('teilnehmer', id, d);
-    else await api.neu('teilnehmer', {...d, anreise: cfg.standardAnreise || null, abreise: cfg.standardAbreise || null});
+    const tid = id ? (await api.aendern('teilnehmer', id, d), id) : (await api.neu('teilnehmer', {...d, anreise: cfg.standardAnreise || null, abreise: cfg.standardAbreise || null})).id;
+    if (!id || wue.length || vl) await api.wuensche(tid, wue, leer(vl));
     await gerichtDazu(wert('a-gericht'), name);
-    $('anm').reset(); $('a-lernen-feld').hidden = true; $('a-senden').textContent = 'Anmelden';
+    $('anm').reset(); $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
     await laden();
     meldung(id ? `Gespeichert, ${name}.` : `Danke ${name}, du bist angemeldet!`);
     scrollTo({top: 0, behavior: 'smooth'});
@@ -506,6 +527,19 @@ $('g-form').addEventListener('submit', e => {
   const n = wert('g-name'), v = wert('g-von');
   tu(async () => { await gerichtDazu(n, v); $('g-form').reset(); });
 });
+
+/* ---------- Orga-Login ---------- */
+$('orga-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('o-fehler').textContent = '';
+  try {
+    await api.login(wert('o-mail'), $('o-pw').value);
+    $('o-pw').value = '';
+    await laden();
+    if (!orga) { $('o-fehler').textContent = 'Angemeldet, aber diese E-Mail ist nicht als Orga eingetragen.'; await api.logout(); }
+  } catch (err) { $('o-fehler').textContent = 'Login fehlgeschlagen: ' + (err.message || err); }
+});
+$('orga-raus').addEventListener('click', async () => { await api.logout(); await laden(); });
 
 /* ---------- Ansichten über #hash ---------- */
 function ansicht() {

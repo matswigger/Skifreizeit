@@ -53,9 +53,16 @@
         <label id="a-lernen-feld" hidden>Was möchtest du lernen?<input id="a-lernen-notiz" placeholder="z. B. Anfänger, Carven, Tiefschnee, Umstieg aufs Board"></label>
         <fieldset><legend>Mit wem möchtest du am liebsten auf ein Zimmer? (bis zu 5)</legend>
           <p class="klein" style="margin:0 0 8px">Einfach Namen eintragen, auch wenn die Person noch nicht angemeldet ist. Wir ordnen das später zu.</p>
+          <p class="klein" id="a-whinweis" hidden style="margin:0 0 8px">Deine bisherigen Wünsche kann hier niemand sehen. Lass die Felder leer, um sie zu behalten, oder trag alle neu ein.</p>
           <div class="wuensche">
             <input id="a-w1" list="namen" placeholder="Wunsch 1"><input id="a-w2" list="namen" placeholder="Wunsch 2"><input id="a-w3" list="namen" placeholder="Wunsch 3"><input id="a-w4" list="namen" placeholder="Wunsch 4"><input id="a-w5" list="namen" placeholder="Wunsch 5">
-          </div></fieldset>
+          </div>
+          <div class="wahlreihe" style="margin-top:10px" role="radiogroup" aria-label="Stockbett">
+            <label class="pille"><input type="radio" name="a-vl" value="" checked><span>Stockbett egal</span></label>
+            <label class="pille"><input type="radio" name="a-vl" value="oben"><span>Lieber oben</span></label>
+            <label class="pille"><input type="radio" name="a-vl" value="unten"><span>Lieber unten</span></label>
+          </div>
+          <p class="klein" style="margin:8px 0 0">Deine Wünsche sehen nur die Organisatoren.</p></fieldset>
         <fieldset><legend>Dein Lieblingsgericht für die Hütte</legend>
           <p class="veggie">Es wird ausschließlich vegetarisch gekocht.</p>
           <input id="a-gericht" list="gerichtliste" placeholder="z. B. Kässpätzle, Gemüselasagne">
@@ -81,7 +88,7 @@
     </div>
     <div class="scroll">
       <table class="liste stack">
-        <thead><tr><th>Name</th><th>Fährt</th><th>Von</th><th>Zeitraum</th><th>Anreise</th><th>Bett</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Fährt</th><th>Von</th><th>Zeitraum</th><th>Anreise</th><th class="nur-orga">Bett</th><th></th></tr></thead>
         <tbody id="personen"></tbody>
       </table>
     </div>
@@ -123,8 +130,21 @@
   </section>
 
   <section id="v-betten" class="view" hidden>
+    <div id="orga-login" class="box" style="max-width:520px">
+      <h2>Bettenplan</h2>
+      <p>Die Bettenverteilung machen die Organisatoren. Deine Zimmerwünsche gibst du bei der <a href="#anmelden">Anmeldung</a> an, nur die Orga kann sie sehen.</p>
+      <form id="orga-form" class="formular" autocomplete="on">
+        <h3 style="margin:6px 0 0">Orga-Login</h3>
+        <label>E-Mail<input id="o-mail" type="email" autocomplete="username" required></label>
+        <label>Passwort<input id="o-pw" type="password" autocomplete="current-password" required></label>
+        <p class="fehler" id="o-fehler"></p>
+        <button class="primaer" type="submit">Einloggen</button>
+      </form>
+    </div>
+    <div id="orga-inhalt" hidden>
     <div class="leiste">
       <h2>Bettenplan</h2>
+      <button id="orga-raus">Ausloggen</button>
       <button class="primaer" id="neu-zimmer">+ Zimmer</button>
     </div>
     <div class="karten" id="zimmer"></div>
@@ -136,6 +156,7 @@
       <h3>Zimmerwünsche</h3>
       <p class="klein" style="margin:0 0 10px"><span class="w ok">grün</span> schläft schon im selben Zimmer, <span class="w da">blau</span> ist angemeldet, <span class="w fehlt">gestrichelt</span> ist noch nicht angemeldet oder der Name passt noch nicht. Namen zuordnen geht über „Bearbeiten“ bei der Person.</p>
       <ul class="einfach" id="wunschliste"></ul>
+    </div>
     </div>
   </section>
 

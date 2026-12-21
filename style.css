@@ -151,3 +151,4 @@ button.an{background:var(--gruen);border-color:var(--gruen);color:#fff}
 @media(max-width:500px){.tabs a{padding:10px 11px;font-size:15px}}
 .zahlen.hell{margin-bottom:14px}
 .zahlen.hell .zahl span{color:var(--leise)}
+body:not(.orga) .nur-orga{display:none}
