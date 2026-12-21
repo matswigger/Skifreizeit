@@ -87,3 +87,17 @@ returns void language sql security invoker set search_path = public as $$
   update gerichte set stimmen = greatest(stimmen + case when delta >= 0 then 1 else -1 end, 0) where id = gid;
 $$;
 grant execute on function gericht_stimme(uuid, int) to anon, authenticated;
+
+-- Erweiterung: Ausrüstungsverleih
+create table leihe (
+  id uuid primary key default gen_random_uuid(),
+  teilnehmer_id uuid not null unique references teilnehmer(id) on delete cascade,
+  was text not null check (was in ('ski','snowboard')),
+  schuhe boolean not null default true, helm boolean not null default false, stoecke boolean not null default true,
+  schuhgroesse text, koerpergroesse_cm int, notiz text,
+  created_at timestamptz default now()
+);
+alter table leihe enable row level security;
+create policy "alle" on leihe for all to anon, authenticated using (true) with check (true);
+grant select, insert, update, delete on leihe to anon, authenticated;
+alter publication supabase_realtime add table leihe;

@@ -2,10 +2,10 @@
 const cfg = window.SKI_CONFIG || {};
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte'];
+const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte', 'leihe'];
 const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
-let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: []};
+let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: [], leihe: []};
 
 /* ---------- Datenzugriff: Supabase oder Demo ---------- */
 const live = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase);
@@ -43,7 +43,9 @@ if (live) {
     const b = [['Doppelbett links',0],['Doppelbett rechts',0],['Einzelbett',0],['Platz 1',1],['Platz 2',1],['Platz 3',1],['Platz 4',1]].map(([n,i]) => ({id: uid(), zimmer_id: z[i].id, bezeichnung: n}));
     t[0].bett_id = b[0].id; t[1].bett_id = b[1].id; t[4].bett_id = b[3].id;
     const g = [['Kässpätzle', 'Lena', 5], ['Gemüselasagne', 'Jonas', 3], ['Kaiserschmarrn', 'Mats', 7]].map(([n, v, k]) => ({id: uid(), name: n, von: v, stimmen: k}));
-    return {teilnehmer: t, autos: a, zimmer: z, betten: b, gerichte: g};
+    const l = [{id: uid(), teilnehmer_id: t[4].id, was: 'ski', schuhe: true, helm: true, stoecke: true, schuhgroesse: '43', koerpergroesse_cm: 182, notiz: ''},
+               {id: uid(), teilnehmer_id: t[6].id, was: 'snowboard', schuhe: false, helm: false, stoecke: false, schuhgroesse: '45', koerpergroesse_cm: 190, notiz: 'Regular'}];
+    return {teilnehmer: t, autos: a, zimmer: z, betten: b, gerichte: g, leihe: l};
   };
   const D = demo();
   api = {
@@ -58,7 +60,7 @@ if (live) {
       if (t === 'autos') D.teilnehmer.forEach(p => p.auto_id === id && (p.auto_id = null));
       if (t === 'zimmer') { const ids = D.betten.filter(b => b.zimmer_id === id).map(b => b.id); D.betten = D.betten.filter(b => b.zimmer_id !== id); D.teilnehmer.forEach(p => ids.includes(p.bett_id) && (p.bett_id = null)); }
       if (t === 'betten') D.teilnehmer.forEach(p => p.bett_id === id && (p.bett_id = null));
-      if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); }
+      if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); D.leihe = D.leihe.filter(l => l.teilnehmer_id !== id); }
     },
     async stimme(gid, delta) { const g = D.gerichte.find(x => x.id === gid); if (g) g.stimmen = Math.max(0, g.stimmen + (delta >= 0 ? 1 : -1)); },
     abonnieren() {}
@@ -227,6 +229,22 @@ function zeichne() {
   $('a-zahl').textContent = `${T.length} von 30 Plätzen vergeben`;
   $('a-liste').innerHTML = [...T].sort(nachName).map(p => `<li>${esc(p.name)}</li>`).join('') || '<li class="leer" style="background:none">Noch niemand. Sei die erste Person!</li>';
 
+  // Verleih
+  const ls = S.leihe.filter(l => person(l.teilnehmer_id)).sort((a, b) => a.was.localeCompare(b.was) || pname(a.teilnehmer_id).localeCompare(pname(b.teilnehmer_id), 'de'));
+  const n = f => ls.filter(f).length;
+  $('l-zahlen').innerHTML = [[n(l => l.was === 'ski'), 'Ski'], [n(l => l.was === 'snowboard'), 'Snowboards'], [n(l => l.schuhe), 'Paar Schuhe'], [n(l => l.helm), 'Helme']]
+    .map(([z, t]) => `<div class="zahl"><b>${z}</b><span>${t}</span></div>`).join('');
+  $('leihen').innerHTML = ls.length ? ls.map(l => `<tr>
+      <td><span class="name">${esc(pname(l.teilnehmer_id))}</span>${l.notiz ? `<span class="notiz">${esc(l.notiz)}</span>` : ''}</td>
+      <td><span class="tag">${l.was === 'ski' ? 'Ski' : 'Snowboard'}</span></td>
+      <td>${esc(l.schuhgroesse || '')}</td>
+      <td>${l.koerpergroesse_cm ? esc(l.koerpergroesse_cm) + ' cm' : ''}</td>
+      <td>${esc(dazu(l))}</td>
+      <td><button class="mini" data-act="leihe" data-id="${esc(l.id)}">Bearbeiten</button></td></tr>`).join('')
+    : '<tr><td colspan="6" class="leer">Noch niemand will etwas leihen.</td></tr>';
+  const lk = [...document.querySelectorAll('#l-tabelle thead th')].map(th => th.textContent);
+  document.querySelectorAll('#leihen tr').forEach(tr => [...tr.cells].forEach((td, i) => td.dataset.l = lk[i] || ''));
+
   // Essen
   const gs = [...S.gerichte].sort((a, b) => b.stimmen - a.stimmen || (a.name || '').localeCompare(b.name || '', 'de'));
   const max = Math.max(1, ...gs.map(g => g.stimmen));
@@ -308,6 +326,29 @@ function autoDialog(a = {}) {
     }));
 }
 
+const dazu = l => [l.schuhe && 'Schuhe', l.stoecke && l.was === 'ski' && 'Stöcke', l.helm && 'Helm'].filter(Boolean).join(', ');
+function leiheDialog(l = {}) {
+  const vergeben = new Set(S.leihe.filter(x => x.id !== l.id).map(x => x.teilnehmer_id));
+  const leute = [...S.teilnehmer].filter(p => !vergeben.has(p.id)).sort(nachName).map(p => [p.id, p.name]);
+  if (!leute.length) { meldung(S.teilnehmer.length ? 'Alle Angemeldeten haben schon einen Eintrag.' : 'Melde dich zuerst an.'); return; }
+  const neu = !l.id;
+  const was = l.was || (person(leute[0][0])?.sportart === 'snowboard' ? 'snowboard' : 'ski');
+  const hk = (id, t, an) => `<label class="haken"><input type="checkbox" id="${id}" ${an ? 'checked' : ''}> ${t}</label>`;
+  dialog(neu ? 'Ausrüstung leihen' : 'Leih-Eintrag bearbeiten',
+    wahl('l-wer', 'Wer?', leute, l.teilnehmer_id) +
+    wahl('l-was', 'Was willst du leihen?', [['ski', 'Ski'], ['snowboard', 'Snowboard']], was) +
+    `<div class="reihe">${feld('l-schuh', 'Schuhgröße (EU)', l.schuhgroesse, 'text', 'inputmode="decimal" placeholder="z. B. 42"')}${feld('l-groesse', 'Körpergröße in cm', l.koerpergroesse_cm, 'number', 'min="100" max="220" placeholder="z. B. 178"')}</div>` +
+    hk('l-schuhe', 'Schuhe dazu', neu ? true : l.schuhe) + hk('l-stoecke', 'Stöcke dazu (nur Ski)', neu ? true : l.stoecke) + hk('l-helm', 'Helm dazu', l.helm) +
+    feld('l-notiz', 'Notiz (z. B. Regular/Goofy, Anfänger)', l.notiz),
+    async () => {
+      const d = {teilnehmer_id: wert('l-wer'), was: wert('l-was'), schuhgroesse: leer(wert('l-schuh')), koerpergroesse_cm: +wert('l-groesse') || null,
+        schuhe: $('l-schuhe').checked, stoecke: $('l-stoecke').checked, helm: $('l-helm').checked, notiz: leer(wert('l-notiz'))};
+      if (!d.schuhgroesse || !d.koerpergroesse_cm) throw {message: 'Bitte Schuhgröße und Körpergröße eintragen.'};
+      if (l.id) await api.aendern('leihe', l.id, d); else await api.neu('leihe', d);
+    },
+    l.id && (() => api.loeschen('leihe', l.id)));
+}
+
 const ZUGFELDER = ['zug_nummer', 'zug_von', 'zug_abfahrt', 'zug_bahnhof', 'zug_ankunft', 'rueck_zug_nummer', 'rueck_zug_abfahrt'];
 function zugDialog(p = {}, vorlage = null) {
   const leute = [...S.teilnehmer].sort(nachName).map(x => [x.id, x.name]);
@@ -378,6 +419,11 @@ $('dlg').addEventListener('close', () => { const b = $('dlg-loeschen'); b.datase
 $('neu-person').addEventListener('click', () => personDialog());
 $('neu-auto').addEventListener('click', () => autoDialog());
 $('neu-zug').addEventListener('click', () => zugDialog());
+$('neu-leihe').addEventListener('click', () => leiheDialog());
+$('l-kopieren').addEventListener('click', async () => {
+  const zeilen = S.leihe.filter(l => person(l.teilnehmer_id)).map(l => `${pname(l.teilnehmer_id)}: ${l.was === 'ski' ? 'Ski' : 'Snowboard'}, Schuhgröße ${l.schuhgroesse || '?'}, ${l.koerpergroesse_cm || '?'} cm${dazu(l) ? ', mit ' + dazu(l) : ''}${l.notiz ? ' (' + l.notiz + ')' : ''}`);
+  try { await navigator.clipboard.writeText(zeilen.join('\n')); meldung('Liste kopiert.'); } catch { meldung('Kopieren hat nicht geklappt.'); }
+});
 $('neu-zimmer').addEventListener('click', () => zimmerDialog());
 $('suche').addEventListener('input', zeichne);
 
@@ -388,6 +434,7 @@ document.addEventListener('click', e => {
   if (b.dataset.act === 'person') personDialog(person(id));
   if (b.dataset.act === 'auto') autoDialog(S.autos.find(a => a.id === id));
   if (b.dataset.act === 'zug') zugDialog(person(id));
+  if (b.dataset.act === 'leihe') leiheDialog(S.leihe.find(l => l.id === id));
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
   if (b.dataset.act === 'stimme') tu(async () => {
     const an = !gestimmt.has(id);
@@ -462,7 +509,7 @@ $('g-form').addEventListener('submit', e => {
 
 /* ---------- Ansichten über #hash ---------- */
 function ansicht() {
-  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'essen'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
+  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'essen'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
   document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'v-' + v);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
 }

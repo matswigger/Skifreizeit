@@ -27,6 +27,7 @@
   <a href="#teilnehmer">Teilnehmer</a>
   <a href="#anreise">Anreise</a>
   <a href="#betten">Betten</a>
+  <a href="#verleih">Verleih</a>
   <a href="#essen">Essen</a>
 </nav>
 
@@ -135,6 +136,22 @@
       <h3>Zimmerwünsche</h3>
       <p class="klein" style="margin:0 0 10px"><span class="w ok">grün</span> schläft schon im selben Zimmer, <span class="w da">blau</span> ist angemeldet, <span class="w fehlt">gestrichelt</span> ist noch nicht angemeldet oder der Name passt noch nicht. Namen zuordnen geht über „Bearbeiten“ bei der Person.</p>
       <ul class="einfach" id="wunschliste"></ul>
+    </div>
+  </section>
+
+  <section id="v-verleih" class="view" hidden>
+    <div class="leiste">
+      <h2>Ausrüstung leihen</h2>
+      <button id="l-kopieren">Liste kopieren</button>
+      <button class="primaer" id="neu-leihe">+ Ich will leihen</button>
+    </div>
+    <p class="klein" style="margin:-6px 0 14px">Wer sich Ski oder Snowboard leihen will, trägt sich hier mit Schuhgröße und Körpergröße ein. Die Liste können wir dann gesammelt an den Verleih schicken.</p>
+    <div class="zahlen hell" id="l-zahlen"></div>
+    <div class="scroll">
+      <table class="liste stack" id="l-tabelle">
+        <thead><tr><th>Name</th><th>Leiht</th><th>Schuhgröße</th><th>Körpergröße</th><th>Dazu</th><th></th></tr></thead>
+        <tbody id="leihen"></tbody>
+      </table>
     </div>
   </section>
 
