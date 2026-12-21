@@ -679,7 +679,7 @@ $('orga-raus').addEventListener('click', async () => { await api.logout(); await
 
 /* ---------- Ansichten über #hash ---------- */
 function ansicht() {
-  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'essen'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
+  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'essen', 'regeln'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
   document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'v-' + v);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
 }
