@@ -44,7 +44,8 @@
       <form id="anm" class="box formular" autocomplete="off">
         <h2>Anmeldung</h2>
         <p class="klein" style="margin:0 0 6px">Schon angemeldet? Wähle deinen Namen, um deine Angaben zu ändern.</p>
-        <label>Ich bin schon angemeldet als
+        <p class="ok-meldung" id="a-ich-hinweis" hidden>Du bist mit deiner PIN angemeldet und kannst hier deine Angaben ändern. Eine neue Person anmelden geht erst, wenn du dich oben abmeldest.</p>
+        <label id="a-wer-feld">Ich bin schon angemeldet als
           <select id="a-wer"><option value="">Nein, neu anmelden</option></select></label>
         <label>Dein Name<input id="a-name" required placeholder="Vor- und Nachname"></label>
         <div id="a-pin-feld">
@@ -273,6 +274,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

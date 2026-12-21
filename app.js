@@ -159,7 +159,6 @@ function zeichne() {
   if (ich && !person(ich.id) && S.teilnehmer.length) merkeIch(null);
   const iw = $('ich-waehlen');
   if (document.activeElement !== iw) iw.innerHTML = '<option value="">Wer bist du?</option>' + [...S.teilnehmer].sort(nachName).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-  zeichneIch();
   const T = S.teilnehmer;
   const mitBett = T.filter(p => p.bett_id).length;
   const plaetze = S.autos.reduce((s, a) => s + (+a.freie_plaetze || 0), 0);
@@ -284,6 +283,7 @@ function zeichne() {
   }
   $('namen').innerHTML = [...T].sort(nachName).map(p => `<option value="${esc(p.name)}">`).join('');
   $('gerichtliste').innerHTML = S.gerichte.map(g => `<option value="${esc(g.name)}">`).join('');
+  zeichneIch();
   $('a-zahl').textContent = `${T.length} von 30 Plätzen vergeben`;
   $('a-liste').innerHTML = [...T].sort(nachName).map(p => `<li>${esc(p.name)}</li>`).join('') || '<li class="leer" style="background:none">Noch niemand. Sei die erste Person!</li>';
 
@@ -361,8 +361,18 @@ $('pin-form').addEventListener('submit', async e => {
 });
 $('pin-abbrechen').addEventListener('click', () => $('pin-dlg').close());
 $('pin-dlg').addEventListener('close', () => { if (pinFertig) { pinFertig.nein({abbruch: true, message: 'Abgebrochen.'}); pinFertig = null; } });
+let formIch;
 function zeichneIch() {
   const p = ich && person(ich.id);
+  // Mit PIN angemeldet: keine neue Anmeldung, nur die eigenen Angaben ändern
+  const id = p ? p.id : '';
+  if (formIch !== id && S.teilnehmer.length + (ich ? 0 : 1)) {
+    formIch = id;
+    $('a-wer').value = id; $('a-wer').disabled = !!id;
+    $('a-ich-hinweis').hidden = !id;
+    $('a-wer-feld').hidden = !!id;
+    $('a-wer').dispatchEvent(new Event('change'));
+  }
   $('ich-name').textContent = p ? p.name : '';
   $('ich-an').hidden = !p; $('ich-aus').hidden = !!p;
 }
@@ -651,7 +661,7 @@ $('anm').addEventListener('submit', async e => {
     if (!id) { await api.pinSetzen(tid, pin); merkeIch({id: tid, pin}); }
     if (!id || wue.length || vl) await api.wuensche(tid, wue, leer(vl));
     await gerichtDazu(wert('a-gericht'), name);
-    $('anm').reset(); reiseTipp(); $('a-pin-feld').hidden = false; $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
+    $('anm').reset(); reiseTipp(); $('a-pin-feld').hidden = false; formIch = undefined; $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
     await laden();
     meldung(id ? `Gespeichert, ${name}.` : `Danke ${name}, du bist angemeldet!`);
     scrollTo({top: 0, behavior: 'smooth'});
