@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skifreizeit Planung</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <svg class="berge" viewBox="0 0 1200 220" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 220 L0 150 L120 90 L210 130 L330 40 L420 110 L520 60 L640 150 L760 70 L850 120 L980 20 L1090 110 L1200 80 L1200 220 Z" fill="#163e66"/>
+    <path d="M300 62 L330 40 L362 66 L345 60 L330 72 L316 60 Z M950 40 L980 20 L1012 46 L995 40 L980 52 L966 42 Z M740 84 L760 70 L782 88 L768 84 L758 92 Z" fill="#fff" opacity=".9"/>
+    <path d="M0 220 L0 190 L160 140 L300 180 L470 120 L610 185 L780 130 L930 175 L1080 125 L1200 160 L1200 220 Z" fill="#f4f7fa"/>
+  </svg>
+  <div class="wrap kopf">
+    <h1 id="titel">Skifreizeit Mühlbach am Hochkönig</h1>
+    <p class="sub">Wer kommt, wer fährt mit wem, wer schläft wo.</p>
+    <div class="zahlen" id="zahlen"></div>
+  </div>
+</header>
+
+<nav class="tabs wrap" id="tabs">
+  <a href="#teilnehmer">Teilnehmer</a>
+  <a href="#anreise">Anreise</a>
+  <a href="#betten">Betten</a>
+</nav>
+
+<div class="wrap">
+  <div id="hinweis" class="hinweis" hidden></div>
+
+  <section id="v-teilnehmer" class="view">
+    <div class="leiste">
+      <h2>Teilnehmer</h2>
+      <input id="suche" type="search" placeholder="Suchen …" aria-label="Teilnehmer suchen">
+      <button class="primaer" id="neu-person">+ Person</button>
+    </div>
+    <div class="scroll">
+      <table class="liste stack">
+        <thead><tr><th>Name</th><th>Von</th><th>Zeitraum</th><th>Anreise</th><th>Bett</th><th></th></tr></thead>
+        <tbody id="personen"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="v-anreise" class="view" hidden>
+    <div class="leiste">
+      <h2>Fahrgemeinschaften</h2>
+      <button class="primaer" id="neu-auto">+ Ich fahre mit dem Auto</button>
+    </div>
+    <div class="karten" id="autos"></div>
+    <div class="zwei">
+      <div class="box">
+        <h3>Sucht noch eine Mitfahrgelegenheit</h3>
+        <ul class="einfach" id="suchende"></ul>
+      </div>
+      <div class="box">
+        <h3>Kommt mit Zug oder anders</h3>
+        <ul class="einfach" id="zug"></ul>
+        <p class="klein">Nächster Fernverkehrsbahnhof ist Bischofshofen, etwa 11 km von Mühlbach. Wer mit dem Zug kommt, kann hier von einem Auto abgeholt werden.</p>
+      </div>
+    </div>
+    <div class="box">
+      <h3>Noch nicht eingetragen, wie sie anreisen</h3>
+      <ul class="einfach" id="offen"></ul>
+    </div>
+  </section>
+
+  <section id="v-betten" class="view" hidden>
+    <div class="leiste">
+      <h2>Bettenplan</h2>
+      <button class="primaer" id="neu-zimmer">+ Zimmer</button>
+    </div>
+    <div class="karten" id="zimmer"></div>
+    <div class="box">
+      <h3>Noch ohne Bett</h3>
+      <ul class="chips" id="ohnebett"></ul>
+    </div>
+  </section>
+</div>
+
+<footer class="wrap fuss" id="fuss"></footer>
+
+<dialog id="dlg">
+  <form id="dlg-form" method="dialog">
+    <h3 id="dlg-titel"></h3>
+    <div id="dlg-felder"></div>
+    <p class="fehler" id="dlg-fehler"></p>
+    <div class="knoepfe">
+      <button type="button" class="gefahr" id="dlg-loeschen" hidden>Löschen</button>
+      <span class="luecke"></span>
+      <button type="button" id="dlg-abbrechen">Abbrechen</button>
+      <button type="submit" class="primaer">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
