@@ -2,7 +2,7 @@
 const cfg = window.SKI_CONFIG || {};
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'leihe'];
+const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'leihe', 'kurse'];
 const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
 let orga = false;
@@ -12,7 +12,7 @@ let ich = (() => { try { return JSON.parse(sessionStorage.getItem('ski-ich') || 
 const merkeIch = v => { ich = v; try { v ? sessionStorage.setItem('ski-ich', JSON.stringify(v)) : sessionStorage.removeItem('ski-ich'); } catch {} };
 let masterIds = [];
 const KEINRECHT = 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
-let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: [], leihe: []};
+let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: [], leihe: [], kurse: []};
 
 /* ---------- Datenzugriff: Supabase oder Demo ---------- */
 const live = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase);
@@ -74,7 +74,7 @@ if (live) {
     const g = [['Kässpätzle', 'Lena', 5], ['Gemüselasagne', 'Jonas', 3], ['Kaiserschmarrn', 'Mats', 7]].map(([n, v, k]) => ({id: uid(), name: n, von: v, stimmen: k}));
     const l = [{id: uid(), teilnehmer_id: t[4].id, was: 'ski', schuhe: true, helm: true, stoecke: true, schuhgroesse: '43', koerpergroesse_cm: 182, notiz: ''},
                {id: uid(), teilnehmer_id: t[6].id, was: 'snowboard', schuhe: false, helm: false, stoecke: false, schuhgroesse: '45', koerpergroesse_cm: 190, notiz: 'Regular'}];
-    return {teilnehmer: t, autos: a, zimmer: z, betten: b, gerichte: g, leihe: l};
+    return {teilnehmer: t, autos: a, zimmer: z, betten: b, gerichte: g, leihe: l, kurse: []};
   };
   const D = demo();
   orga = true;
@@ -95,7 +95,7 @@ if (live) {
       if (t === 'teilnehmer') D.teilnehmer.forEach(p => D.autos.some(a => a.fahrer_id === id && a.id === p.auto_id) && (p.auto_id = null));
       if (t === 'zimmer') { const ids = D.betten.filter(b => b.zimmer_id === id).map(b => b.id); D.betten = D.betten.filter(b => b.zimmer_id !== id); D.teilnehmer.forEach(p => ids.includes(p.bett_id) && (p.bett_id = null)); }
       if (t === 'betten') D.teilnehmer.forEach(p => p.bett_id === id && (p.bett_id = null));
-      if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); D.leihe = D.leihe.filter(l => l.teilnehmer_id !== id); }
+      if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); D.leihe = D.leihe.filter(l => l.teilnehmer_id !== id); D.kurse = D.kurse.filter(k => k.teilnehmer_id !== id); }
     },
     async stimme(gid, art, delta) { const g = D.gerichte.find(x => x.id === gid); if (g) { const f = art === 'ja' ? 'stimmen' : 'nein'; g[f] = Math.max(0, (g[f] || 0) + Math.sign(delta)); } },
     abonnieren() {}
@@ -293,6 +293,19 @@ function zeichne() {
       <td>${esc(dazu(l))}</td>
       <td><button class="mini" data-act="leihe" data-id="${esc(l.id)}">Bearbeiten</button></td></tr>`).join('')
     : '<tr><td colspan="6" class="leer">Noch niemand will etwas leihen.</td></tr>';
+  // Skikurs
+  const ks = S.kurse.filter(k => person(k.teilnehmer_id)).sort((a, b) => a.sport.localeCompare(b.sport) || a.art.localeCompare(b.art) || pname(a.teilnehmer_id).localeCompare(pname(b.teilnehmer_id), 'de'));
+  const kn = f => ks.filter(f).length;
+  $('k-zahlen').innerHTML = [[kn(k => k.sport === 'ski' && k.art === 'brauche'), 'Ski, brauchen Kurs'], [kn(k => k.sport === 'ski' && k.art === 'tag'), 'Ski, ein Tag'], [kn(k => k.sport === 'snowboard' && k.art === 'brauche'), 'Board, brauchen Kurs'], [kn(k => k.sport === 'snowboard' && k.art === 'tag'), 'Board, ein Tag']]
+    .map(([z, t]) => `<div class="zahl"><b>${z}</b><span>${t}</span></div>`).join('');
+  $('kurse').innerHTML = ks.length ? ks.map(k => `<tr>
+      <td><span class="name">${esc(pname(k.teilnehmer_id))}</span>${k.notiz ? `<span class="notiz">${esc(k.notiz)}</span>` : ''}</td>
+      <td><span class="tag">${k.sport === 'ski' ? 'Skikurs' : 'Snowboardkurs'}</span></td>
+      <td>${esc(KURSART[k.art] || '')}</td>
+      <td><button class="mini" data-act="kurs" data-id="${esc(k.id)}">Bearbeiten</button></td></tr>`).join('')
+    : '<tr><td colspan="4" class="leer">Noch niemand hat sich für einen Kurs eingetragen.</td></tr>';
+  const kk = [...document.querySelectorAll('#k-tabelle thead th')].map(th => th.textContent);
+  document.querySelectorAll('#kurse tr').forEach(tr => [...tr.cells].forEach((td, i) => td.dataset.l = kk[i] || ''));
   const lk = [...document.querySelectorAll('#l-tabelle thead th')].map(th => th.textContent);
   document.querySelectorAll('#leihen tr').forEach(tr => [...tr.cells].forEach((td, i) => td.dataset.l = lk[i] || ''));
 
@@ -461,6 +474,26 @@ function leiheDialog(l = {}) {
     l.id && (async () => { await als(l.teilnehmer_id); await api.loeschen('leihe', l.id); }));
 }
 
+const KURSART = {brauche: 'Brauche einen Kurs, weil ich es noch nicht kann', tag: 'Würde gerne einen Tag Kurs machen'};
+function kursDialog(k = {}) {
+  const vergeben = new Set(S.kurse.filter(x => x.id !== k.id).map(x => x.teilnehmer_id));
+  const leute = [...S.teilnehmer].filter(p => !vergeben.has(p.id)).sort(nachName).map(p => [p.id, p.name]);
+  if (!leute.length) { meldung(S.teilnehmer.length ? 'Alle Angemeldeten haben schon einen Eintrag.' : 'Melde dich zuerst an.'); return; }
+  const sport = k.sport || (person(meinWert(k.teilnehmer_id) || leute[0][0])?.sportart === 'snowboard' ? 'snowboard' : 'ski');
+  dialog(k.id ? 'Kurs-Eintrag bearbeiten' : 'Für einen Kurs eintragen',
+    wahl('k-wer', 'Wer?', leute, meinWert(k.teilnehmer_id)) +
+    wahl('k-sport', 'Welcher Kurs?', [['ski', 'Skikurs'], ['snowboard', 'Snowboardkurs']], sport) +
+    wahl('k-art', 'Was trifft zu?', Object.entries(KURSART), k.art || 'brauche') +
+    feld('k-notiz', 'Notiz (optional, z. B. schon mal gefahren)', k.notiz),
+    async () => {
+      const d = {teilnehmer_id: wert('k-wer'), sport: wert('k-sport'), art: wert('k-art'), notiz: leer(wert('k-notiz'))};
+      if (k.id) await als(k.teilnehmer_id);
+      await als(d.teilnehmer_id);
+      if (k.id) await api.aendern('kurse', k.id, d); else await api.neu('kurse', d);
+    },
+    k.id && (async () => { await als(k.teilnehmer_id); await api.loeschen('kurse', k.id); }));
+}
+
 function sucheDialog() {
   const leute = [...S.teilnehmer].filter(p => !p.auto_id && p.reiseart !== 'fahrer').sort(nachName).map(p => [p.id, p.name]);
   if (!leute.length) { meldung('Melde dich zuerst unter „Anmelden“ an.'); return; }
@@ -554,6 +587,11 @@ $('l-kopieren').addEventListener('click', async () => {
   const zeilen = S.leihe.filter(l => person(l.teilnehmer_id)).map(l => `${pname(l.teilnehmer_id)}: ${l.was === 'ski' ? 'Ski' : 'Snowboard'}, Schuhgröße ${l.schuhgroesse || '?'}, ${l.koerpergroesse_cm || '?'} cm${dazu(l) ? ', mit ' + dazu(l) : ''}${l.notiz ? ' (' + l.notiz + ')' : ''}`);
   try { await navigator.clipboard.writeText(zeilen.join('\n')); meldung('Liste kopiert.'); } catch { meldung('Kopieren hat nicht geklappt.'); }
 });
+$('neu-kurs').addEventListener('click', () => kursDialog());
+$('k-kopieren').addEventListener('click', async () => {
+  const zeilen = S.kurse.filter(k => person(k.teilnehmer_id)).map(k => `${pname(k.teilnehmer_id)}: ${k.sport === 'ski' ? 'Skikurs' : 'Snowboardkurs'}, ${k.art === 'brauche' ? 'braucht Kurs' : 'ein Tag'}${k.notiz ? ' (' + k.notiz + ')' : ''}`);
+  try { await navigator.clipboard.writeText(zeilen.join('\n')); meldung('Liste kopiert.'); } catch { meldung('Kopieren hat nicht geklappt.'); }
+});
 $('neu-zimmer').addEventListener('click', () => zimmerDialog());
 $('suche').addEventListener('input', zeichne);
 
@@ -567,6 +605,7 @@ document.addEventListener('click', e => {
   if (b.dataset.act === 'auto') { const a = S.autos.find(a => a.id === id); erst(a?.fahrer_id, () => autoDialog(a)); }
   if (b.dataset.act === 'zug') erst(id, () => zugDialog(person(id)));
   if (b.dataset.act === 'leihe') { const l = S.leihe.find(l => l.id === id); erst(l?.teilnehmer_id, () => leiheDialog(l)); }
+  if (b.dataset.act === 'kurs') { const k = S.kurse.find(k => k.id === id); erst(k?.teilnehmer_id, () => kursDialog(k)); }
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
   if (b.dataset.act === 'aussteigen') tu(async () => {
     const fahrer = S.autos.find(a => a.id === person(id)?.auto_id)?.fahrer_id;
@@ -660,7 +699,7 @@ $('orga-raus').addEventListener('click', async () => { await api.logout(); await
 
 /* ---------- Ansichten über #hash ---------- */
 function ansicht() {
-  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'regeln'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
+  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'skikurs', 'regeln'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
   document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'v-' + v);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
 }

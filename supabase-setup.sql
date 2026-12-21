@@ -363,3 +363,23 @@ end $$;
 grant execute on function public.master_ids(), public.pin_pruefen(uuid, text) to anon, authenticated;
 -- Update/Delete-Policies auf teilnehmer (darf(id)), autos (darf(fahrer_id)) und leihe (darf(teilnehmer_id)).
 -- Alte Funktionen ich() und pin_passt() wurden entfernt.
+
+-- =====================================================================
+-- Skikurs (21.12.2026): wer braucht einen Kurs / will einen Tag Kurs
+-- =====================================================================
+create table public.kurse (
+  id uuid primary key default gen_random_uuid(),
+  teilnehmer_id uuid not null unique references public.teilnehmer(id) on delete cascade,
+  sport text not null check (sport in ('ski','snowboard')),
+  art text not null check (art in ('brauche','tag')),
+  notiz text,
+  created_at timestamptz not null default now()
+);
+alter table public.kurse enable row level security;
+create policy "lesen" on public.kurse for select to anon, authenticated using (true);
+create policy "eigener kurs" on public.kurse for insert to anon, authenticated with check (darf(teilnehmer_id));
+create policy "eigener kurs aendern" on public.kurse for update to anon, authenticated using (darf(teilnehmer_id)) with check (darf(teilnehmer_id));
+create policy "eigener kurs loeschen" on public.kurse for delete to anon, authenticated using (darf(teilnehmer_id));
+grant select, insert, update, delete on public.kurse to anon, authenticated;
+alter publication supabase_realtime add table public.kurse;
+-- Essen-Tab entfernt; Tabelle gerichte ist leer und wird nicht mehr genutzt.

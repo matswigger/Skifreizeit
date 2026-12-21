@@ -32,6 +32,7 @@
   <a href="#anreise">Anreise</a>
   <a href="#betten">Betten</a>
   <a href="#verleih">Verleih</a>
+  <a href="#skikurs">Skikurs</a>
   <a href="#regeln">Regeln</a>
 </nav>
 
@@ -194,6 +195,22 @@
     </div>
   </section>
 
+  <section id="v-skikurs" class="view" hidden>
+    <div class="leiste">
+      <h2>Skikurs</h2>
+      <button id="k-kopieren">Liste kopieren</button>
+      <button class="primaer" id="neu-kurs">+ Ich will einen Kurs</button>
+    </div>
+    <p class="klein" style="margin:-6px 0 14px">Trag dich ein, wenn du einen Ski- oder Snowboardkurs brauchst oder gerne einen Tag Kurs machen würdest. Wir buchen die Kurse dann gesammelt.</p>
+    <div class="zahlen hell" id="k-zahlen"></div>
+    <div class="scroll">
+      <table class="liste stack" id="k-tabelle">
+        <thead><tr><th>Name</th><th>Kurs</th><th>Wunsch</th><th></th></tr></thead>
+        <tbody id="kurse"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section id="v-regeln" class="view" hidden>
     <div class="leiste"><h2>Unsere Regeln</h2></div>
     <p class="regel-intro">Wir wollen eine Woche, in der sich alle wohl und sicher fühlen. Deshalb gilt für alle, die mitkommen:</p>
@@ -260,6 +277,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
