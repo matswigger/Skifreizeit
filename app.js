@@ -2,7 +2,7 @@
 const cfg = window.SKI_CONFIG || {};
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte', 'leihe'];
+const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'leihe'];
 const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
 let orga = false;
@@ -134,15 +134,6 @@ function wunschChips(p, extra = '') {
 }
 const zimmerVon = p => S.betten.find(b => b.id === p?.bett_id)?.zimmer_id;
 const bettSort = (a, b) => (a.bezeichnung || '').localeCompare(b.bezeichnung || '', 'de', {numeric: true});
-// Eigene Stimmen pro Gericht ('ja' oder 'nein'), nur in diesem Browser gemerkt
-const gestimmt = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem('ski-stimmen2') || '{}'))); } catch { return new Map(); } })();
-const merkeStimmen = () => { try { localStorage.setItem('ski-stimmen2', JSON.stringify(Object.fromEntries(gestimmt))); } catch {} };
-async function stimmen(id, art) {
-  const alt = gestimmt.get(id);
-  if (alt) await api.stimme(id, alt, -1);
-  if (alt !== art) { await api.stimme(id, art, 1); gestimmt.set(id, art); } else gestimmt.delete(id);
-  merkeStimmen();
-}
 
 function meldung(text) {
   const h = $('hinweis');
@@ -285,7 +276,6 @@ function zeichne() {
     sel.value = T.some(p => p.id === alt) ? alt : '';
   }
   $('namen').innerHTML = [...T].sort(nachName).map(p => `<option value="${esc(p.name)}">`).join('');
-  $('gerichtliste').innerHTML = S.gerichte.map(g => `<option value="${esc(g.name)}">`).join('');
   zeichneIch();
   $('a-zahl').textContent = `${T.length} von 30 Plätzen vergeben`;
   $('a-liste').innerHTML = [...T].sort(nachName).map(p => `<li>${esc(p.name)}</li>`).join('') || '<li class="leer" style="background:none">Noch niemand. Sei die erste Person!</li>';
@@ -306,15 +296,6 @@ function zeichne() {
   const lk = [...document.querySelectorAll('#l-tabelle thead th')].map(th => th.textContent);
   document.querySelectorAll('#leihen tr').forEach(tr => [...tr.cells].forEach((td, i) => td.dataset.l = lk[i] || ''));
 
-  // Essen
-  const gs = [...S.gerichte].sort((a, b) => (b.stimmen - (b.nein || 0)) - (a.stimmen - (a.nein || 0)) || b.stimmen - a.stimmen || (a.name || '').localeCompare(b.name || '', 'de'));
-  $('gerichte').innerHTML = gs.length ? gs.map(g => `<li>
-      <div><b>${esc(g.name)}</b>${g.von ? `<span class="notiz">vorgeschlagen von ${esc(g.von)}</span>` : ''}</div>
-      <div class="knopfe">
-        <button class="mini ${gestimmt.get(g.id) === 'ja' ? 'an' : ''}" data-act="stimme" data-art="ja" data-id="${esc(g.id)}" aria-pressed="${gestimmt.get(g.id) === 'ja'}">Ja ${g.stimmen}</button>
-        <button class="mini ${gestimmt.get(g.id) === 'nein' ? 'aus' : ''}" data-act="stimme" data-art="nein" data-id="${esc(g.id)}" aria-pressed="${gestimmt.get(g.id) === 'nein'}">Nein ${g.nein || 0}</button>
-        ${orga ? `<button class="mini gefahr" data-act="gericht-weg" data-id="${esc(g.id)}" aria-label="Gericht entfernen">✕</button>` : ''}</div>
-      <div class="balken"><i style="width:${g.stimmen + (g.nein || 0) ? Math.round(g.stimmen / (g.stimmen + (g.nein || 0)) * 100) : 0}%"></i></div></li>`).join('') : '<li class="leer">Noch keine Vorschläge.</li>';
 
   $('ohnebett').innerHTML = ohne.length ? ohne.map(p => `<li>${esc(p.name)}</li>`).join('') : '<li class="leer" style="background:none">Alle haben ein Bett.</li>';
 
@@ -587,11 +568,6 @@ document.addEventListener('click', e => {
   if (b.dataset.act === 'zug') erst(id, () => zugDialog(person(id)));
   if (b.dataset.act === 'leihe') { const l = S.leihe.find(l => l.id === id); erst(l?.teilnehmer_id, () => leiheDialog(l)); }
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
-  if (b.dataset.act === 'stimme') tu(() => stimmen(id, b.dataset.art));
-  if (b.dataset.act === 'gericht-weg') {
-    if (b.dataset.sicher !== '1') { b.dataset.sicher = '1'; b.textContent = 'Löschen?'; setTimeout(() => { b.dataset.sicher = ''; b.textContent = '✕'; }, 3000); return; }
-    tu(() => api.loeschen('gerichte', id));
-  }
   if (b.dataset.act === 'aussteigen') tu(async () => {
     const fahrer = S.autos.find(a => a.id === person(id)?.auto_id)?.fahrer_id;
     if (!istIch(fahrer)) await als(id);
@@ -634,18 +610,11 @@ $('a-wer').addEventListener('change', async () => {
   $('a-lernen-notiz').value = p.lernen_notiz || '';
   wIds.forEach(id => $(id).value = '');
   $('a-whinweis').hidden = !p.id;
-  $('a-gericht').value = '';
   $('a-ort').value = p.wohnort || '';
   const rs = document.querySelector(`input[name="a-reise"][value="${['mitfahrer','fahrer','zug'].includes(p.reiseart) ? p.reiseart : 'offen'}"]`); if (rs) rs.checked = true;
   reiseTipp();
   $('a-senden').textContent = p.id ? 'Änderungen speichern' : 'Anmelden';
 });
-async function gerichtDazu(name, von) {
-  const n = name.trim(); if (!n) return;
-  const da = S.gerichte.find(g => norm(g.name) === norm(n));
-  if (da) { if (gestimmt.get(da.id) !== 'ja') await stimmen(da.id, 'ja'); }
-  else { const g = await api.neu('gerichte', {name: n, von: leer(von), stimmen: 1, nein: 0}); if (g?.id) { gestimmt.set(g.id, 'ja'); merkeStimmen(); } }
-}
 $('anm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = wert('a-name');
@@ -668,18 +637,12 @@ $('anm').addEventListener('submit', async e => {
     const tid = id ? (await api.aendern('teilnehmer', id, d), id) : (await api.neu('teilnehmer', {...d, anreise: cfg.standardAnreise || null, abreise: cfg.standardAbreise || null})).id;
     if (!id) { await api.pinSetzen(tid, pin); merkeIch({id: tid, pin}); }
     if (!id || wue.length || vl) await api.wuensche(tid, wue, leer(vl));
-    await gerichtDazu(wert('a-gericht'), name);
     $('anm').reset(); reiseTipp(); $('a-pin-feld').hidden = false; formIch = undefined; $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
     await laden();
     meldung(id ? `Gespeichert, ${name}.` : `Danke ${name}, du bist angemeldet!`);
     scrollTo({top: 0, behavior: 'smooth'});
   } catch (err) { if (!err?.abbruch) fehler.textContent = 'Das hat nicht geklappt: ' + (err.message || err); }
   btn.disabled = false;
-});
-$('g-form').addEventListener('submit', e => {
-  e.preventDefault();
-  const n = wert('g-name'), v = wert('g-von');
-  tu(async () => { await gerichtDazu(n, v); $('g-form').reset(); });
 });
 
 /* ---------- Orga-Login ---------- */
@@ -697,7 +660,7 @@ $('orga-raus').addEventListener('click', async () => { await api.logout(); await
 
 /* ---------- Ansichten über #hash ---------- */
 function ansicht() {
-  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'essen', 'regeln'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
+  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'verleih', 'regeln'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
   document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'v-' + v);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
 }

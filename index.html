@@ -32,7 +32,6 @@
   <a href="#anreise">Anreise</a>
   <a href="#betten">Betten</a>
   <a href="#verleih">Verleih</a>
-  <a href="#essen">Essen</a>
   <a href="#regeln">Regeln</a>
 </nav>
 
@@ -86,10 +85,6 @@
             <label class="pille"><input type="radio" name="a-vl" value="unten"><span>Lieber unten</span></label>
           </div>
           <p class="klein" style="margin:8px 0 0">Deine Wünsche sehen nur die Organisatoren.</p></fieldset>
-        <fieldset><legend>Dein Lieblingsgericht für die Hütte</legend>
-          <p class="veggie">Es wird ausschließlich vegetarisch gekocht.</p>
-          <input id="a-gericht" list="gerichtliste" placeholder="z. B. Kässpätzle, Gemüselasagne">
-        </fieldset>
         <p class="fehler" id="a-fehler"></p>
         <button class="primaer" type="submit" id="a-senden">Anmelden</button>
       </form>
@@ -100,7 +95,6 @@
       </aside>
     </div>
     <datalist id="namen"></datalist>
-    <datalist id="gerichtliste"></datalist>
   </section>
 
   <section id="v-teilnehmer" class="view" hidden>
@@ -231,18 +225,6 @@
     </div>
     <p class="klein">Wenn dir etwas passiert oder du etwas beobachtest, sprich die Orga an. Wir kümmern uns vertraulich darum.</p>
   </section>
-
-  <section id="v-essen" class="view" hidden>
-    <div class="leiste"><h2>Essen</h2></div>
-    <p class="veggie gross">Es wird ausschließlich vegetarisch gekocht.</p>
-    <form id="g-form" class="box gform" autocomplete="off">
-      <label>Gericht vorschlagen<input id="g-name" placeholder="z. B. Kaiserschmarrn" required></label>
-      <label>Von (optional)<input id="g-von" list="namen" placeholder="Dein Name"></label>
-      <button class="primaer" type="submit">Vorschlagen</button>
-    </form>
-    <p class="klein">Stimm mit Ja oder Nein ab. Der grüne Balken zeigt den Anteil der Ja-Stimmen, die beliebtesten Gerichte stehen oben. Löschen kann nur die Orga.</p>
-    <ul class="gerichte" id="gerichte"></ul>
-  </section>
 </div>
 
 <footer class="wrap fuss" id="fuss"></footer>
@@ -274,6 +256,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
