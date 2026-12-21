@@ -2,9 +2,10 @@
 const cfg = window.SKI_CONFIG || {};
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten'];
+const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte'];
+const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
-let S = {teilnehmer: [], autos: [], zimmer: [], betten: []};
+let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: []};
 
 /* ---------- Datenzugriff: Supabase oder Demo ---------- */
 const live = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase);
@@ -20,6 +21,7 @@ if (live) {
     neu: async (t, d) => chk(await sb.from(t).insert(d).select().single()),
     aendern: async (t, id, d) => chk(await sb.from(t).update(d).eq('id', id)),
     loeschen: async (t, id) => chk(await sb.from(t).delete().eq('id', id)),
+    stimme: async (gid, delta) => chk(await sb.rpc('gericht_stimme', {gid, delta})),
     abonnieren(cb) {
       let tm;
       sb.channel('alles').on('postgres_changes', {event: '*', schema: 'public'}, () => {
@@ -30,15 +32,17 @@ if (live) {
 } else {
   const uid = () => Math.random().toString(36).slice(2, 10);
   const demo = () => {
-    const p = n => ({id: uid(), name: n[0], wohnort: n[1], anreise: '2027-02-13', abreise: '2027-02-20', reiseart: n[2], auto_id: null, bett_id: null, notiz: n[3] || ''});
+    const p = (n, i) => ({id: uid(), name: n[0], wohnort: n[1], anreise: '2027-01-09', abreise: '2027-01-15', reiseart: n[2], auto_id: null, bett_id: null, notiz: n[3] || '',
+      sportart: ['ski','snowboard','ski','beides','ski','keins','snowboard','ski'][i], lernen: i % 3 === 0, lernen_notiz: i % 3 === 0 ? 'Carven' : '', zimmerwuensche: [['Lena','Jonas','Tom'],['Mats','Clara'],['Felix'],[],['Mia'],['Lena'],['Jonas','Paul'],['Paul','Anna']][i]});
     const t = [['Mats','München','fahrer'],['Lena','München','mitfahrer'],['Jonas','Augsburg','mitfahrer'],['Sophie','Stuttgart','zug','kommt Fr. erst abends'],['Paul','Nürnberg','offen'],['Clara','München','mitfahrer'],['Felix','Ulm','fahrer'],['Mia','Ulm','offen']].map(p);
-    const a = [{id: uid(), fahrer_id: t[0].id, start_ort: 'München Hbf', abfahrt: '2027-02-13T08:00', freie_plaetze: 4, rueckfahrt: '2027-02-20T10:00', notiz: 'Dachbox ist dabei'},
-               {id: uid(), fahrer_id: t[6].id, start_ort: 'Ulm', abfahrt: '2027-02-13T07:00', freie_plaetze: 3, rueckfahrt: null, notiz: ''}];
+    const a = [{id: uid(), fahrer_id: t[0].id, start_ort: 'München Hbf', abfahrt: '2027-01-09T08:00', freie_plaetze: 4, rueckfahrt: '2027-01-15T10:00', notiz: 'Dachbox ist dabei'},
+               {id: uid(), fahrer_id: t[6].id, start_ort: 'Ulm', abfahrt: '2027-01-09T07:00', freie_plaetze: 3, rueckfahrt: null, notiz: ''}];
     t[1].auto_id = a[0].id; t[2].auto_id = a[0].id;
     const z = [{id: uid(), name: 'Zimmer 1', etage: 'EG', sortierung: 1}, {id: uid(), name: 'Matratzenlager', etage: 'DG', sortierung: 2}];
     const b = [['Doppelbett links',0],['Doppelbett rechts',0],['Einzelbett',0],['Platz 1',1],['Platz 2',1],['Platz 3',1],['Platz 4',1]].map(([n,i]) => ({id: uid(), zimmer_id: z[i].id, bezeichnung: n}));
     t[0].bett_id = b[0].id; t[1].bett_id = b[1].id; t[4].bett_id = b[3].id;
-    return {teilnehmer: t, autos: a, zimmer: z, betten: b};
+    const g = [['Kässpätzle', 'Lena', 5], ['Gemüselasagne', 'Jonas', 3], ['Kaiserschmarrn', 'Mats', 7]].map(([n, v, k]) => ({id: uid(), name: n, von: v, stimmen: k}));
+    return {teilnehmer: t, autos: a, zimmer: z, betten: b, gerichte: g};
   };
   const D = demo();
   api = {
@@ -55,6 +59,7 @@ if (live) {
       if (t === 'betten') D.teilnehmer.forEach(p => p.bett_id === id && (p.bett_id = null));
       if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); }
     },
+    async stimme(gid, delta) { const g = D.gerichte.find(x => x.id === gid); if (g) g.stimmen = Math.max(0, g.stimmen + (delta >= 0 ? 1 : -1)); },
     abonnieren() {}
   };
 }
@@ -68,6 +73,20 @@ const nachName = (a, b) => (a.name || '').localeCompare(b.name || '', 'de');
 const bettText = id => { const b = S.betten.find(x => x.id === id); if (!b) return ''; const z = S.zimmer.find(x => x.id === b.zimmer_id); return `${z ? z.name + ', ' : ''}${b.bezeichnung}`; };
 const fuerInput = d => d ? String(d).slice(0, 16) : '';
 const leer = s => s === '' || s == null ? null : s;
+const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+// Wunschname einer angemeldeten Person zuordnen: exakter Name, sonst eindeutiger Vorname
+function finde(wunsch, ausser) {
+  const w = norm(wunsch); if (!w) return null;
+  const andere = S.teilnehmer.filter(p => p.id !== ausser);
+  const genau = andere.filter(p => norm(p.name) === w);
+  if (genau.length === 1) return genau[0];
+  const vorn = andere.filter(p => norm(p.name).split(' ')[0] === w || norm(p.name).startsWith(w + ' '));
+  return vorn.length === 1 ? vorn[0] : null;
+}
+const zimmerVon = p => S.betten.find(b => b.id === p?.bett_id)?.zimmer_id;
+const bettSort = (a, b) => (a.bezeichnung || '').localeCompare(b.bezeichnung || '', 'de', {numeric: true});
+const gestimmt = (() => { try { return new Set(JSON.parse(localStorage.getItem('ski-stimmen') || '[]')); } catch { return new Set(); } })();
+const merkeStimmen = () => { try { localStorage.setItem('ski-stimmen', JSON.stringify([...gestimmt])); } catch {} };
 
 function meldung(text) {
   const h = $('hinweis');
@@ -85,10 +104,13 @@ function zeichne() {
   const mitBett = T.filter(p => p.bett_id).length;
   const plaetze = S.autos.reduce((s, a) => s + (+a.freie_plaetze || 0), 0);
   const belegt = T.filter(p => p.auto_id).length;
+  const ski = T.filter(p => p.sportart === 'ski' || p.sportart === 'beides').length;
+  const board = T.filter(p => p.sportart === 'snowboard' || p.sportart === 'beides').length;
   $('zahlen').innerHTML = [
-    [T.length, 'Teilnehmer'],
+    [T.length, 'angemeldet'],
+    [`${ski} / ${board}`, 'Ski / Snowboard'],
+    [T.filter(p => p.lernen).length, 'wollen was lernen'],
     [`${mitBett}/${S.betten.length}`, 'Betten vergeben'],
-    [S.autos.length, 'Autos'],
     [Math.max(plaetze - belegt, 0), 'freie Mitfahrplätze'],
   ].map(([z, l]) => `<div class="zahl"><b>${esc(z)}</b><span>${l}</span></div>`).join('');
 
@@ -101,12 +123,13 @@ function zeichne() {
     const kl = p.reiseart === 'fahrer' ? 'fahrer' : (p.reiseart === 'offen' || (p.reiseart === 'mitfahrer' && !auto)) ? 'offen' : '';
     return `<tr>
       <td><span class="name">${esc(p.name)}</span>${p.notiz ? `<span class="notiz">${esc(p.notiz)}</span>` : ''}</td>
+      <td>${esc(SPORT[p.sportart] || '')}${p.lernen ? `<span class="notiz">will lernen${p.lernen_notiz ? ': ' + esc(p.lernen_notiz) : ''}</span>` : ''}</td>
       <td>${esc(p.wohnort)}</td>
       <td>${p.anreise || p.abreise ? `${esc(tag(p.anreise))} bis ${esc(tag(p.abreise))}` : ''}</td>
       <td><span class="tag ${kl}">${art}</span></td>
       <td>${esc(bettText(p.bett_id)) || '<span class="leer">noch keins</span>'}</td>
       <td><button class="mini" data-act="person" data-id="${esc(p.id)}">Bearbeiten</button></td></tr>`;
-  }).join('') : `<tr><td colspan="6" class="leer">${T.length ? 'Niemand gefunden.' : 'Noch niemand eingetragen. Leg mit „+ Person“ los.'}</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="leer">${T.length ? 'Niemand gefunden.' : 'Noch niemand eingetragen. Leg mit „+ Person“ los.'}</td></tr>`;
 
   const kopf = [...document.querySelectorAll('.liste thead th')].map(th => th.textContent);
   document.querySelectorAll('#personen tr').forEach(tr => [...tr.cells].forEach((td, i) => td.dataset.l = kopf[i] || ''));
@@ -140,7 +163,7 @@ function zeichne() {
   const ohne = T.filter(p => !p.bett_id).sort(nachName);
   const zim = [...S.zimmer].sort((a, b) => (a.sortierung || 0) - (b.sortierung || 0) || (a.name || '').localeCompare(b.name || '', 'de', {numeric: true}));
   $('zimmer').innerHTML = zim.length ? zim.map(z => {
-    const bs = S.betten.filter(b => b.zimmer_id === z.id);
+    const bs = S.betten.filter(b => b.zimmer_id === z.id).sort(bettSort);
     const voll = bs.filter(b => T.some(p => p.bett_id === b.id)).length;
     return `<article class="karte">
       <header><div><h3>${esc(z.name)}</h3><div class="meta">${z.etage ? esc(z.etage) + ', ' : ''}${voll} von ${bs.length} belegt</div></div>
@@ -156,6 +179,39 @@ function zeichne() {
       }).join('') || '<p class="leer">Noch keine Betten.</p>'}
     </article>`;
   }).join('') : '<p class="leer">Noch keine Zimmer angelegt. Leg mit „+ Zimmer“ die Zimmer der Hütte an.</p>';
+  const wl = [...T].filter(p => (p.zimmerwuensche || []).length).sort(nachName);
+  $('wunschliste').innerHTML = wl.length ? wl.map(p => {
+    const zp = zimmerVon(p);
+    const chips = p.zimmerwuensche.map(w => {
+      const q = finde(w, p.id);
+      const kl = q && zp && zimmerVon(q) === zp ? 'ok' : q ? 'da' : 'fehlt';
+      const titel = q ? (kl === 'ok' ? 'im selben Zimmer' : q.name + (q.bett_id ? ', schläft in ' + bettText(q.bett_id) : ', noch ohne Bett')) : 'noch nicht zugeordnet';
+      return `<span class="w ${kl}" title="${esc(titel)}">${esc(q ? q.name : w)}</span>`;
+    }).join('');
+    return `<li><b>${esc(p.name)}</b><span>${chips}</span><button class="mini" data-act="person" data-id="${esc(p.id)}">Bearbeiten</button></li>`;
+  }).join('') : '<li class="leer">Noch keine Zimmerwünsche eingetragen.</li>';
+
+  // Anmeldung
+  const sel = $('a-wer'), alt = sel.value;
+  if (document.activeElement !== sel) {
+    sel.innerHTML = '<option value="">Nein, neu anmelden</option>' + [...T].sort(nachName).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    sel.value = T.some(p => p.id === alt) ? alt : '';
+  }
+  $('namen').innerHTML = [...T].sort(nachName).map(p => `<option value="${esc(p.name)}">`).join('');
+  $('gerichtliste').innerHTML = S.gerichte.map(g => `<option value="${esc(g.name)}">`).join('');
+  $('a-zahl').textContent = `${T.length} von 30 Plätzen vergeben`;
+  $('a-liste').innerHTML = [...T].sort(nachName).map(p => `<li>${esc(p.name)}</li>`).join('') || '<li class="leer" style="background:none">Noch niemand. Sei die erste Person!</li>';
+
+  // Essen
+  const gs = [...S.gerichte].sort((a, b) => b.stimmen - a.stimmen || (a.name || '').localeCompare(b.name || '', 'de'));
+  const max = Math.max(1, ...gs.map(g => g.stimmen));
+  $('gerichte').innerHTML = gs.length ? gs.map(g => `<li>
+      <div><b>${esc(g.name)}</b>${g.von ? `<span class="notiz">vorgeschlagen von ${esc(g.von)}</span>` : ''}</div>
+      <div class="knopfe"><span class="meta">${g.stimmen} ${g.stimmen === 1 ? 'Stimme' : 'Stimmen'}</span>
+        <button class="mini ${gestimmt.has(g.id) ? 'an' : ''}" data-act="stimme" data-id="${esc(g.id)}" aria-pressed="${gestimmt.has(g.id)}">${gestimmt.has(g.id) ? 'Will ich auch ✓' : 'Will ich auch'}</button>
+        <button class="mini gefahr" data-act="gericht-weg" data-id="${esc(g.id)}" aria-label="Gericht entfernen">✕</button></div>
+      <div class="balken"><i style="width:${Math.round(g.stimmen / max * 100)}%"></i></div></li>`).join('') : '<li class="leer">Noch keine Vorschläge.</li>';
+
   $('ohnebett').innerHTML = ohne.length ? ohne.map(p => `<li>${esc(p.name)}</li>`).join('') : '<li class="leer" style="background:none">Alle haben ein Bett.</li>';
 
   $('fuss').textContent = live ? 'Änderungen werden live für alle gespeichert.' : 'Demo-Modus mit Beispieldaten: Änderungen werden nicht gespeichert, bis die Datenbank in config.js eingetragen ist.';
@@ -163,7 +219,7 @@ function zeichne() {
 
 async function laden() {
   try { await api.alles(); } catch (e) { meldung('Daten konnten nicht geladen werden: ' + (e.message || e)); }
-  if (!document.activeElement || !document.activeElement.closest('#v-betten select, #v-anreise select')) zeichne();
+  if (!document.activeElement || !document.activeElement.closest('#v-betten select, #v-anreise select, #a-wer')) zeichne();
   else setTimeout(laden, 1500);
 }
 
@@ -188,9 +244,14 @@ function personDialog(p = {}) {
     feld('f-ort', 'Wohnort / Startort', p.wohnort) +
     `<div class="reihe">${feld('f-an', 'Anreise', p.anreise || cfg.standardAnreise || '', 'date')}${feld('f-ab', 'Abreise', p.abreise || cfg.standardAbreise || '', 'date')}</div>` +
     wahl('f-art', 'Wie reist die Person an?', Object.entries(REISEART), p.reiseart || 'offen') +
-    feld('f-notiz', 'Notiz (z. B. kommt später, vegetarisch)', p.notiz),
+    wahl('f-sport', 'Fährt', [['', 'Keine Angabe'], ...Object.entries(SPORT)], p.sportart || '') +
+    `<label class="haken"><input type="checkbox" id="f-lernen" ${p.lernen ? 'checked' : ''}> Will noch etwas lernen</label>` +
+    feld('f-lnotiz', 'Was lernen?', p.lernen_notiz) +
+    `<label>Zimmerwünsche (bis zu 5)<span class="wuensche">${[0,1,2,3,4].map(i => `<input id="f-w${i}" list="namen" value="${esc((p.zimmerwuensche || [])[i] || '')}" placeholder="Wunsch ${i + 1}">`).join('')}</span></label>` +
+    feld('f-notiz', 'Notiz (z. B. kommt später, Allergien)', p.notiz),
     async () => {
-      const d = {name: wert('f-name'), wohnort: leer(wert('f-ort')), anreise: leer(wert('f-an')), abreise: leer(wert('f-ab')), reiseart: wert('f-art'), notiz: leer(wert('f-notiz'))};
+      const d = {name: wert('f-name'), wohnort: leer(wert('f-ort')), anreise: leer(wert('f-an')), abreise: leer(wert('f-ab')), reiseart: wert('f-art'), notiz: leer(wert('f-notiz')),
+        sportart: leer(wert('f-sport')), lernen: $('f-lernen').checked, lernen_notiz: leer(wert('f-lnotiz')), zimmerwuensche: [0,1,2,3,4].map(i => wert('f-w' + i)).filter(Boolean)};
       if (!d.name) throw {message: 'Bitte einen Namen eingeben.'};
       if (d.reiseart !== 'mitfahrer') d.auto_id = null;
       if (p.id) await api.aendern('teilnehmer', p.id, d); else await api.neu('teilnehmer', d);
@@ -278,6 +339,15 @@ document.addEventListener('click', e => {
   if (b.dataset.act === 'person') personDialog(person(id));
   if (b.dataset.act === 'auto') autoDialog(S.autos.find(a => a.id === id));
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
+  if (b.dataset.act === 'stimme') tu(async () => {
+    const an = !gestimmt.has(id);
+    await api.stimme(id, an ? 1 : -1);
+    an ? gestimmt.add(id) : gestimmt.delete(id); merkeStimmen();
+  });
+  if (b.dataset.act === 'gericht-weg') {
+    if (b.dataset.sicher !== '1') { b.dataset.sicher = '1'; b.textContent = 'Löschen?'; setTimeout(() => { b.dataset.sicher = ''; b.textContent = '✕'; }, 3000); return; }
+    tu(() => api.loeschen('gerichte', id));
+  }
   if (b.dataset.act === 'aussteigen') tu(() => api.aendern('teilnehmer', id, {auto_id: null}));
 });
 document.addEventListener('change', e => {
@@ -289,14 +359,61 @@ document.addEventListener('change', e => {
   }).then(() => s.blur());
 });
 
+/* ---------- Anmeldung ---------- */
+const wIds = [1,2,3,4,5].map(i => 'a-w' + i);
+$('a-lernen').addEventListener('change', () => $('a-lernen-feld').hidden = !$('a-lernen').checked);
+$('a-wer').addEventListener('change', () => {
+  const p = person($('a-wer').value) || {};
+  $('a-name').value = p.name || '';
+  const sp = document.querySelector(`input[name="a-sport"][value="${p.sportart || 'ski'}"]`); if (sp) sp.checked = true;
+  $('a-lernen').checked = !!p.lernen; $('a-lernen-feld').hidden = !p.lernen;
+  $('a-lernen-notiz').value = p.lernen_notiz || '';
+  wIds.forEach((id, i) => $(id).value = (p.zimmerwuensche || [])[i] || '');
+  $('a-gericht').value = '';
+  $('a-senden').textContent = p.id ? 'Änderungen speichern' : 'Anmelden';
+});
+async function gerichtDazu(name, von) {
+  const n = name.trim(); if (!n) return;
+  const da = S.gerichte.find(g => norm(g.name) === norm(n));
+  if (da) { if (!gestimmt.has(da.id)) { await api.stimme(da.id, 1); gestimmt.add(da.id); merkeStimmen(); } }
+  else { const g = await api.neu('gerichte', {name: n, von: leer(von), stimmen: 1}); if (g?.id) { gestimmt.add(g.id); merkeStimmen(); } }
+}
+$('anm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = wert('a-name');
+  const fehler = $('a-fehler'); fehler.textContent = '';
+  const id = $('a-wer').value;
+  if (!name) { fehler.textContent = 'Bitte deinen Namen eintragen.'; return; }
+  if (!id && S.teilnehmer.some(p => norm(p.name) === norm(name))) { fehler.textContent = 'Diesen Namen gibt es schon. Wähle ihn oben aus, um deine Angaben zu ändern.'; return; }
+  const d = {name, sportart: document.querySelector('input[name="a-sport"]:checked')?.value || null, lernen: $('a-lernen').checked,
+    lernen_notiz: $('a-lernen').checked ? leer(wert('a-lernen-notiz')) : null, zimmerwuensche: wIds.map(wert).filter(Boolean)};
+  const btn = $('a-senden'); btn.disabled = true;
+  try {
+    if (id) await api.aendern('teilnehmer', id, d);
+    else await api.neu('teilnehmer', {...d, anreise: cfg.standardAnreise || null, abreise: cfg.standardAbreise || null});
+    await gerichtDazu(wert('a-gericht'), name);
+    $('anm').reset(); $('a-lernen-feld').hidden = true; $('a-senden').textContent = 'Anmelden';
+    await laden();
+    meldung(id ? `Gespeichert, ${name}.` : `Danke ${name}, du bist angemeldet!`);
+    scrollTo({top: 0, behavior: 'smooth'});
+  } catch (err) { fehler.textContent = 'Das hat nicht geklappt: ' + (err.message || err); }
+  btn.disabled = false;
+});
+$('g-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const n = wert('g-name'), v = wert('g-von');
+  tu(async () => { await gerichtDazu(n, v); $('g-form').reset(); });
+});
+
 /* ---------- Ansichten über #hash ---------- */
 function ansicht() {
-  const v = ['teilnehmer', 'anreise', 'betten'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'teilnehmer';
+  const v = ['anmelden', 'teilnehmer', 'anreise', 'betten', 'essen'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'anmelden';
   document.querySelectorAll('.view').forEach(x => x.hidden = x.id !== 'v-' + v);
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
 }
 addEventListener('hashchange', ansicht);
 
+if (cfg.untertitel) $('untertitel').textContent = cfg.untertitel;
 if (cfg.titel) { $('titel').textContent = cfg.titel; document.title = cfg.titel; }
 ansicht();
 laden().then(() => api.abonnieren(laden));

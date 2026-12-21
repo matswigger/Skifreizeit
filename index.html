@@ -17,21 +17,62 @@
   </svg>
   <div class="wrap kopf">
     <h1 id="titel">Skifreizeit Mühlbach am Hochkönig</h1>
-    <p class="sub">Wer kommt, wer fährt mit wem, wer schläft wo.</p>
+    <p class="sub" id="untertitel">Wer kommt, wer fährt mit wem, wer schläft wo.</p>
     <div class="zahlen" id="zahlen"></div>
   </div>
 </header>
 
 <nav class="tabs wrap" id="tabs">
+  <a href="#anmelden">Anmelden</a>
   <a href="#teilnehmer">Teilnehmer</a>
   <a href="#anreise">Anreise</a>
   <a href="#betten">Betten</a>
+  <a href="#essen">Essen</a>
 </nav>
 
 <div class="wrap">
   <div id="hinweis" class="hinweis" hidden></div>
 
-  <section id="v-teilnehmer" class="view">
+  <section id="v-anmelden" class="view">
+    <div class="anmeldung">
+      <form id="anm" class="box formular" autocomplete="off">
+        <h2>Anmeldung</h2>
+        <p class="klein" style="margin:0 0 6px">Schon angemeldet? Wähle deinen Namen, um deine Angaben zu ändern.</p>
+        <label>Ich bin schon angemeldet als
+          <select id="a-wer"><option value="">Nein, neu anmelden</option></select></label>
+        <label>Dein Name<input id="a-name" required placeholder="Vor- und Nachname"></label>
+        <fieldset><legend>Was fährst du?</legend>
+          <div class="wahlreihe">
+            <label class="pille"><input type="radio" name="a-sport" value="ski" checked><span>Ski</span></label>
+            <label class="pille"><input type="radio" name="a-sport" value="snowboard"><span>Snowboard</span></label>
+            <label class="pille"><input type="radio" name="a-sport" value="beides"><span>Beides</span></label>
+            <label class="pille"><input type="radio" name="a-sport" value="keins"><span>Gar nicht</span></label>
+          </div></fieldset>
+        <label class="haken"><input type="checkbox" id="a-lernen"> Ich möchte noch etwas lernen</label>
+        <label id="a-lernen-feld" hidden>Was möchtest du lernen?<input id="a-lernen-notiz" placeholder="z. B. Anfänger, Carven, Tiefschnee, Umstieg aufs Board"></label>
+        <fieldset><legend>Mit wem möchtest du am liebsten auf ein Zimmer? (bis zu 5)</legend>
+          <p class="klein" style="margin:0 0 8px">Einfach Namen eintragen, auch wenn die Person noch nicht angemeldet ist. Wir ordnen das später zu.</p>
+          <div class="wuensche">
+            <input id="a-w1" list="namen" placeholder="Wunsch 1"><input id="a-w2" list="namen" placeholder="Wunsch 2"><input id="a-w3" list="namen" placeholder="Wunsch 3"><input id="a-w4" list="namen" placeholder="Wunsch 4"><input id="a-w5" list="namen" placeholder="Wunsch 5">
+          </div></fieldset>
+        <fieldset><legend>Dein Lieblingsgericht für die Hütte</legend>
+          <p class="veggie">Es wird ausschließlich vegetarisch gekocht.</p>
+          <input id="a-gericht" list="gerichtliste" placeholder="z. B. Kässpätzle, Gemüselasagne">
+        </fieldset>
+        <p class="fehler" id="a-fehler"></p>
+        <button class="primaer" type="submit" id="a-senden">Anmelden</button>
+      </form>
+      <aside class="box">
+        <h3>Schon dabei</h3>
+        <p class="meta" id="a-zahl"></p>
+        <ul class="chips blau" id="a-liste"></ul>
+      </aside>
+    </div>
+    <datalist id="namen"></datalist>
+    <datalist id="gerichtliste"></datalist>
+  </section>
+
+  <section id="v-teilnehmer" class="view" hidden>
     <div class="leiste">
       <h2>Teilnehmer</h2>
       <input id="suche" type="search" placeholder="Suchen …" aria-label="Teilnehmer suchen">
@@ -39,7 +80,7 @@
     </div>
     <div class="scroll">
       <table class="liste stack">
-        <thead><tr><th>Name</th><th>Von</th><th>Zeitraum</th><th>Anreise</th><th>Bett</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Fährt</th><th>Von</th><th>Zeitraum</th><th>Anreise</th><th>Bett</th><th></th></tr></thead>
         <tbody id="personen"></tbody>
       </table>
     </div>
@@ -62,6 +103,13 @@
         <p class="klein">Nächster Fernverkehrsbahnhof ist Bischofshofen, etwa 11 km von Mühlbach. Wer mit dem Zug kommt, kann hier von einem Auto abgeholt werden.</p>
       </div>
     </div>
+    <div class="box huette">
+      <h3>Die Hütte</h3>
+      <p><b>Sporta-Hütte</b>, Mandlwandstraße 103, 5505 Mühlbach am Hochkönig.
+        <a href="https://www.google.com/maps/search/?api=1&query=Mandlwandstra%C3%9Fe+103%2C+5505+M%C3%BChlbach+am+Hochk%C3%B6nig" target="_blank" rel="noopener">In Google Maps öffnen</a>
+        · <a href="https://www.sportahuette.at/ausstattung/" target="_blank" rel="noopener">Website der Hütte</a></p>
+      <p class="klein">Gebucht vom 9. bis 15. Januar 2027. Geräumte Parkplätze sind vorhanden, Skiraum mit Skischuhtrockner. Bettwäsche und Geschirrtücher selbst mitbringen (sonst gegen Gebühr).</p>
+    </div>
     <div class="box">
       <h3>Noch nicht eingetragen, wie sie anreisen</h3>
       <ul class="einfach" id="offen"></ul>
@@ -78,6 +126,23 @@
       <h3>Noch ohne Bett</h3>
       <ul class="chips" id="ohnebett"></ul>
     </div>
+    <div class="box">
+      <h3>Zimmerwünsche</h3>
+      <p class="klein" style="margin:0 0 10px"><span class="w ok">grün</span> schläft schon im selben Zimmer, <span class="w da">blau</span> ist angemeldet, <span class="w fehlt">gestrichelt</span> ist noch nicht angemeldet oder der Name passt noch nicht. Namen zuordnen geht über „Bearbeiten“ bei der Person.</p>
+      <ul class="einfach" id="wunschliste"></ul>
+    </div>
+  </section>
+
+  <section id="v-essen" class="view" hidden>
+    <div class="leiste"><h2>Essen</h2></div>
+    <p class="veggie gross">Es wird ausschließlich vegetarisch gekocht.</p>
+    <form id="g-form" class="box gform" autocomplete="off">
+      <label>Gericht vorschlagen<input id="g-name" placeholder="z. B. Kaiserschmarrn" required></label>
+      <label>Von (optional)<input id="g-von" list="namen" placeholder="Dein Name"></label>
+      <button class="primaer" type="submit">Vorschlagen</button>
+    </form>
+    <p class="klein">Mit „Will ich auch“ stimmst du für ein Gericht. Die beliebtesten stehen oben.</p>
+    <ul class="gerichte" id="gerichte"></ul>
   </section>
 </div>
 
