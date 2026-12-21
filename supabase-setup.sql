@@ -161,3 +161,18 @@ create or replace function gericht_stimme(gid uuid, delta int default 1)
 returns void language sql security definer set search_path = public as $$
   update gerichte set stimmen = greatest(stimmen + case when delta >= 0 then 1 else -1 end, 0) where id = gid;
 $$;
+
+-- Gerichte: Ja/Nein-Abstimmung
+alter table gerichte add column nein int not null default 0;
+drop function gericht_stimme(uuid, int);
+create or replace function gericht_stimme(gid uuid, art text, delta int)
+returns void language sql security definer set search_path = public as $$
+  update gerichte set
+    stimmen = case when art = 'ja' then greatest(stimmen + sign(delta)::int, 0) else stimmen end,
+    nein = case when art = 'nein' then greatest(nein + sign(delta)::int, 0) else nein end
+  where id = gid;
+$$;
+revoke all on function gericht_stimme(uuid, text, int) from public;
+grant execute on function gericht_stimme(uuid, text, int) to anon, authenticated;
+drop policy "vorschlagen" on gerichte;
+create policy "vorschlagen" on gerichte for insert to anon, authenticated with check (stimmen = 1 and nein = 0);

@@ -36,7 +36,7 @@ if (live) {
     neu: async (t, d) => chk(await sb.from(t).insert(d).select().single()),
     aendern: async (t, id, d) => chk(await sb.from(t).update(d).eq('id', id)),
     loeschen: async (t, id) => chk(await sb.from(t).delete().eq('id', id)),
-    stimme: async (gid, delta) => chk(await sb.rpc('gericht_stimme', {gid, delta})),
+    stimme: async (gid, art, delta) => chk(await sb.rpc('gericht_stimme', {gid, art, delta})),
     abonnieren(cb) {
       let tm;
       sb.channel('alles').on('postgres_changes', {event: '*', schema: 'public'}, () => {
@@ -80,7 +80,7 @@ if (live) {
       if (t === 'betten') D.teilnehmer.forEach(p => p.bett_id === id && (p.bett_id = null));
       if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); D.leihe = D.leihe.filter(l => l.teilnehmer_id !== id); }
     },
-    async stimme(gid, delta) { const g = D.gerichte.find(x => x.id === gid); if (g) g.stimmen = Math.max(0, g.stimmen + (delta >= 0 ? 1 : -1)); },
+    async stimme(gid, art, delta) { const g = D.gerichte.find(x => x.id === gid); if (g) { const f = art === 'ja' ? 'stimmen' : 'nein'; g[f] = Math.max(0, (g[f] || 0) + Math.sign(delta)); } },
     abonnieren() {}
   };
 }
@@ -106,8 +106,15 @@ function finde(wunsch, ausser) {
 }
 const zimmerVon = p => S.betten.find(b => b.id === p?.bett_id)?.zimmer_id;
 const bettSort = (a, b) => (a.bezeichnung || '').localeCompare(b.bezeichnung || '', 'de', {numeric: true});
-const gestimmt = (() => { try { return new Set(JSON.parse(localStorage.getItem('ski-stimmen') || '[]')); } catch { return new Set(); } })();
-const merkeStimmen = () => { try { localStorage.setItem('ski-stimmen', JSON.stringify([...gestimmt])); } catch {} };
+// Eigene Stimmen pro Gericht ('ja' oder 'nein'), nur in diesem Browser gemerkt
+const gestimmt = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem('ski-stimmen2') || '{}'))); } catch { return new Map(); } })();
+const merkeStimmen = () => { try { localStorage.setItem('ski-stimmen2', JSON.stringify(Object.fromEntries(gestimmt))); } catch {} };
+async function stimmen(id, art) {
+  const alt = gestimmt.get(id);
+  if (alt) await api.stimme(id, alt, -1);
+  if (alt !== art) { await api.stimme(id, art, 1); gestimmt.set(id, art); } else gestimmt.delete(id);
+  merkeStimmen();
+}
 
 function meldung(text) {
   const h = $('hinweis');
@@ -268,14 +275,14 @@ function zeichne() {
   document.querySelectorAll('#leihen tr').forEach(tr => [...tr.cells].forEach((td, i) => td.dataset.l = lk[i] || ''));
 
   // Essen
-  const gs = [...S.gerichte].sort((a, b) => b.stimmen - a.stimmen || (a.name || '').localeCompare(b.name || '', 'de'));
-  const max = Math.max(1, ...gs.map(g => g.stimmen));
+  const gs = [...S.gerichte].sort((a, b) => (b.stimmen - (b.nein || 0)) - (a.stimmen - (a.nein || 0)) || b.stimmen - a.stimmen || (a.name || '').localeCompare(b.name || '', 'de'));
   $('gerichte').innerHTML = gs.length ? gs.map(g => `<li>
       <div><b>${esc(g.name)}</b>${g.von ? `<span class="notiz">vorgeschlagen von ${esc(g.von)}</span>` : ''}</div>
-      <div class="knopfe"><span class="meta">${g.stimmen} ${g.stimmen === 1 ? 'Stimme' : 'Stimmen'}</span>
-        <button class="mini ${gestimmt.has(g.id) ? 'an' : ''}" data-act="stimme" data-id="${esc(g.id)}" aria-pressed="${gestimmt.has(g.id)}">${gestimmt.has(g.id) ? 'Will ich auch ✓' : 'Will ich auch'}</button>
+      <div class="knopfe">
+        <button class="mini ${gestimmt.get(g.id) === 'ja' ? 'an' : ''}" data-act="stimme" data-art="ja" data-id="${esc(g.id)}" aria-pressed="${gestimmt.get(g.id) === 'ja'}">Ja ${g.stimmen}</button>
+        <button class="mini ${gestimmt.get(g.id) === 'nein' ? 'aus' : ''}" data-act="stimme" data-art="nein" data-id="${esc(g.id)}" aria-pressed="${gestimmt.get(g.id) === 'nein'}">Nein ${g.nein || 0}</button>
         ${orga ? `<button class="mini gefahr" data-act="gericht-weg" data-id="${esc(g.id)}" aria-label="Gericht entfernen">✕</button>` : ''}</div>
-      <div class="balken"><i style="width:${Math.round(g.stimmen / max * 100)}%"></i></div></li>`).join('') : '<li class="leer">Noch keine Vorschläge.</li>';
+      <div class="balken"><i style="width:${g.stimmen + (g.nein || 0) ? Math.round(g.stimmen / (g.stimmen + (g.nein || 0)) * 100) : 0}%"></i></div></li>`).join('') : '<li class="leer">Noch keine Vorschläge.</li>';
 
   $('ohnebett').innerHTML = ohne.length ? ohne.map(p => `<li>${esc(p.name)}</li>`).join('') : '<li class="leer" style="background:none">Alle haben ein Bett.</li>';
 
@@ -456,11 +463,7 @@ document.addEventListener('click', e => {
   if (b.dataset.act === 'zug') zugDialog(person(id));
   if (b.dataset.act === 'leihe') leiheDialog(S.leihe.find(l => l.id === id));
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
-  if (b.dataset.act === 'stimme') tu(async () => {
-    const an = !gestimmt.has(id);
-    await api.stimme(id, an ? 1 : -1);
-    an ? gestimmt.add(id) : gestimmt.delete(id); merkeStimmen();
-  });
+  if (b.dataset.act === 'stimme') tu(() => stimmen(id, b.dataset.art));
   if (b.dataset.act === 'gericht-weg') {
     if (b.dataset.sicher !== '1') { b.dataset.sicher = '1'; b.textContent = 'Löschen?'; setTimeout(() => { b.dataset.sicher = ''; b.textContent = '✕'; }, 3000); return; }
     tu(() => api.loeschen('gerichte', id));
@@ -497,8 +500,8 @@ $('a-wer').addEventListener('change', () => {
 async function gerichtDazu(name, von) {
   const n = name.trim(); if (!n) return;
   const da = S.gerichte.find(g => norm(g.name) === norm(n));
-  if (da) { if (!gestimmt.has(da.id)) { await api.stimme(da.id, 1); gestimmt.add(da.id); merkeStimmen(); } }
-  else { const g = await api.neu('gerichte', {name: n, von: leer(von), stimmen: 1}); if (g?.id) { gestimmt.add(g.id); merkeStimmen(); } }
+  if (da) { if (gestimmt.get(da.id) !== 'ja') await stimmen(da.id, 'ja'); }
+  else { const g = await api.neu('gerichte', {name: n, von: leer(von), stimmen: 1, nein: 0}); if (g?.id) { gestimmt.set(g.id, 'ja'); merkeStimmen(); } }
 }
 $('anm').addEventListener('submit', async e => {
   e.preventDefault();

@@ -152,3 +152,5 @@ button.an{background:var(--gruen);border-color:var(--gruen);color:#fff}
 .zahlen.hell{margin-bottom:14px}
 .zahlen.hell .zahl span{color:var(--leise)}
 body:not(.orga) .nur-orga{display:none}
+button.aus{background:var(--rot);border-color:var(--rot);color:#fff}
+.gerichte .balken{background:light-dark(#f6d3d8,#4a1720)}
