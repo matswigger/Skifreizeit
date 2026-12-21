@@ -176,3 +176,107 @@ revoke all on function gericht_stimme(uuid, text, int) from public;
 grant execute on function gericht_stimme(uuid, text, int) to anon, authenticated;
 drop policy "vorschlagen" on gerichte;
 create policy "vorschlagen" on gerichte for insert to anon, authenticated with check (stimmen = 1 and nein = 0);
+
+-- Persönliche PIN
+-- Persönliche PIN: nur die Person selbst (oder die Orga) darf ihre Einträge ändern
+create table pins (
+  teilnehmer_id uuid primary key references teilnehmer(id) on delete cascade,
+  pin_hash text not null,
+  created_at timestamptz default now()
+);
+alter table pins enable row level security;
+revoke all on pins from anon, authenticated;
+
+create table pin_fehlversuche (teilnehmer_id uuid not null, zeit timestamptz not null default now());
+alter table pin_fehlversuche enable row level security;
+revoke all on pin_fehlversuche from anon, authenticated;
+
+-- Wer ist laut mitgeschickter Person+PIN der Absender? (null, wenn nicht bestätigt)
+create or replace function ich() returns uuid
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare h json; pid uuid; pin text;
+begin
+  h := nullif(current_setting('request.headers', true), '')::json;
+  if h is null then return null; end if;
+  begin pid := (h->>'x-person')::uuid; exception when others then return null; end;
+  pin := h->>'x-pin';
+  if pid is null or pin is null then return null; end if;
+  if (select count(*) from pin_fehlversuche where teilnehmer_id = pid and zeit > now() - interval '15 minutes') >= 10 then return null; end if;
+  if exists (select 1 from pins where teilnehmer_id = pid and pin_hash = crypt(pin, pin_hash)) then return pid; end if;
+  return null;
+end $$;
+grant execute on function ich() to anon, authenticated;
+
+create or replace function hat_pin(tid uuid) returns boolean
+language sql stable security definer set search_path = public as $$ select exists (select 1 from pins where teilnehmer_id = tid) $$;
+grant execute on function hat_pin(uuid) to anon, authenticated;
+
+create or replace function pin_setzen(tid uuid, pin text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if pin !~ '^\d{4,8}$' then raise exception 'Die PIN muss aus 4 bis 8 Ziffern bestehen.'; end if;
+  if exists (select 1 from pins where teilnehmer_id = tid) and not (ist_orga() or ich() = tid) then
+    raise exception 'Für diese Person gibt es schon eine PIN.';
+  end if;
+  insert into pins(teilnehmer_id, pin_hash) values (tid, crypt(pin, gen_salt('bf')))
+  on conflict (teilnehmer_id) do update set pin_hash = excluded.pin_hash;
+end $$;
+grant execute on function pin_setzen(uuid, text) to anon, authenticated;
+
+create or replace function pin_pruefen(tid uuid, pin text) returns boolean
+language plpgsql volatile security definer set search_path = public, extensions as $$
+begin
+  if (select count(*) from pin_fehlversuche where teilnehmer_id = tid and zeit > now() - interval '15 minutes') >= 10 then
+    raise exception 'Zu viele falsche Versuche. Bitte in 15 Minuten nochmal probieren.';
+  end if;
+  if exists (select 1 from pins where teilnehmer_id = tid and pin_hash = crypt(pin, pin_hash)) then return true; end if;
+  insert into pin_fehlversuche(teilnehmer_id) values (tid);
+  return false;
+end $$;
+grant execute on function pin_pruefen(uuid, text) to anon, authenticated;
+
+-- Mitfahrer ein- und austragen: die Person selbst, der Fahrer des Autos oder die Orga
+create or replace function mitfahrer_setzen(tid uuid, aid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := ich(); alt uuid;
+begin
+  select a.fahrer_id into alt from teilnehmer t join autos a on a.id = t.auto_id where t.id = tid;
+  if not (ist_orga() or me = tid
+          or (aid is not null and me = (select fahrer_id from autos where id = aid))
+          or (aid is null and me = alt)) then
+    raise exception 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
+  end if;
+  update teilnehmer set auto_id = aid, reiseart = case when aid is null then reiseart else 'mitfahrer' end where id = tid;
+end $$;
+grant execute on function mitfahrer_setzen(uuid, uuid) to anon, authenticated;
+
+-- Zimmerwünsche nur für sich selbst (oder solange noch keine PIN gesetzt ist)
+create or replace function wuensche_setzen(tid uuid, w text[], vorliebe text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not (ist_orga() or ich() = tid or not exists (select 1 from pins where teilnehmer_id = tid)) then
+    raise exception 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
+  end if;
+  insert into zimmerwuensche(teilnehmer_id, wuensche, bett_vorliebe, updated_at)
+  values (tid, coalesce(w[1:5], '{}'), vorliebe, now())
+  on conflict (teilnehmer_id) do update set wuensche = excluded.wuensche, bett_vorliebe = excluded.bett_vorliebe, updated_at = now();
+end $$;
+
+-- Regeln für Teilnehmer, Autos, Verleih
+drop policy "alle" on teilnehmer;
+create policy "lesen" on teilnehmer for select to anon, authenticated using (true);
+create policy "anmelden" on teilnehmer for insert to anon, authenticated with check (true);
+create policy "selbst aendern" on teilnehmer for update to anon, authenticated using (ist_orga() or ich() = id) with check (ist_orga() or ich() = id);
+create policy "selbst loeschen" on teilnehmer for delete to anon, authenticated using (ist_orga() or ich() = id);
+
+drop policy "alle" on autos;
+create policy "lesen" on autos for select to anon, authenticated using (true);
+create policy "eigenes auto" on autos for insert to anon, authenticated with check (ist_orga() or ich() = fahrer_id);
+create policy "eigenes auto aendern" on autos for update to anon, authenticated using (ist_orga() or ich() = fahrer_id) with check (ist_orga() or ich() = fahrer_id);
+create policy "eigenes auto loeschen" on autos for delete to anon, authenticated using (ist_orga() or ich() = fahrer_id);
+
+drop policy "alle" on leihe;
+create policy "lesen" on leihe for select to anon, authenticated using (true);
+create policy "eigene leihe" on leihe for insert to anon, authenticated with check (ist_orga() or ich() = teilnehmer_id);
+create policy "eigene leihe aendern" on leihe for update to anon, authenticated using (ist_orga() or ich() = teilnehmer_id) with check (ist_orga() or ich() = teilnehmer_id);
+create policy "eigene leihe loeschen" on leihe for delete to anon, authenticated using (ist_orga() or ich() = teilnehmer_id);

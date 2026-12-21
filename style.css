@@ -156,3 +156,9 @@ button.aus{background:var(--rot);border-color:var(--rot);color:#fff}
 .gerichte .balken{background:light-dark(#f6d3d8,#4a1720)}
 .wzeile{grid-column:1/-1;font-size:13px;color:var(--leise);margin:-2px 0 4px}
 .wzeile .w{font-size:13px;padding:1px 8px}
+#pin-form{padding:20px;display:flex;flex-direction:column;gap:12px}
+.pinlabel{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:15px}
+.ichleiste{display:flex;justify-content:flex-end;padding-top:10px;font-size:15px;color:var(--leise)}
+.ichleiste span{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ichleiste select{width:auto;min-height:38px;padding:4px 8px}
+button.link{border:0;background:none;padding:0;min-height:0;color:var(--rot);text-decoration:underline;font-weight:600}

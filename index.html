@@ -6,7 +6,7 @@
 <title>Skifreizeit Planung</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -22,6 +22,10 @@
   </div>
 </header>
 
+<div class="wrap ichleiste">
+  <span id="ich-an" hidden>Du bist <b id="ich-name"></b> · <button class="link" id="ich-wechseln" type="button">abmelden</button></span>
+  <span id="ich-aus"><label for="ich-waehlen">Schon angemeldet? Mit PIN bestätigen:</label> <select id="ich-waehlen"></select></span>
+</div>
 <nav class="tabs wrap" id="tabs">
   <a href="#anmelden">Anmelden</a>
   <a href="#teilnehmer">Teilnehmer</a>
@@ -42,6 +46,13 @@
         <label>Ich bin schon angemeldet als
           <select id="a-wer"><option value="">Nein, neu anmelden</option></select></label>
         <label>Dein Name<input id="a-name" required placeholder="Vor- und Nachname"></label>
+        <div id="a-pin-feld">
+          <div class="reihe">
+            <label class="pinlabel">Deine PIN (4 bis 8 Ziffern)<input id="a-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
+            <label class="pinlabel">PIN wiederholen<input id="a-pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
+          </div>
+          <p class="klein" style="margin:6px 0 0">Mit der PIN kannst nur du deine Angaben später ändern. Merk sie dir gut.</p>
+        </div>
         <fieldset><legend>Was fährst du?</legend>
           <div class="wahlreihe">
             <label class="pille"><input type="radio" name="a-sport" value="ski" checked><span>Ski</span></label>
@@ -216,8 +227,19 @@
   </form>
 </dialog>
 
+<dialog id="pin-dlg">
+  <form id="pin-form" method="dialog" autocomplete="off">
+    <h3 id="pin-titel"></h3>
+    <p class="klein" id="pin-text" style="margin:0"></p>
+    <label class="pinlabel">PIN<input id="pin1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+    <label class="pinlabel" id="pin2-feld">PIN wiederholen<input id="pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+    <p class="fehler" id="pin-fehler"></p>
+    <div class="knoepfe"><span class="luecke"></span><button type="button" id="pin-abbrechen">Abbrechen</button><button type="submit" class="primaer">Bestätigen</button></div>
+  </form>
+</dialog>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

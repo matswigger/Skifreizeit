@@ -6,14 +6,21 @@ const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte', 'leihe'
 const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
 let orga = false;
+// Wer bin ich auf diesem Gerät? {id, pin}, nur lokal gespeichert
+let ich = (() => { try { return JSON.parse(localStorage.getItem('ski-ich') || 'null'); } catch { return null; } })();
+const merkeIch = v => { ich = v; try { v ? localStorage.setItem('ski-ich', JSON.stringify(v)) : localStorage.removeItem('ski-ich'); } catch {} };
+const KEINRECHT = 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
 let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: [], leihe: []};
 
 /* ---------- Datenzugriff: Supabase oder Demo ---------- */
 const live = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase);
 let api;
 if (live) {
-  const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
-  const chk = ({data, error}) => { if (error) throw error; return data; };
+  // Jede Anfrage trägt die eigene Person und PIN mit, die Datenbank prüft sie
+  const mitIch = (u, o = {}) => { const h = new Headers(o.headers || {}); if (ich) { h.set('x-person', ich.id); h.set('x-pin', ich.pin); } return fetch(u, {...o, headers: h}); };
+  const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {global: {fetch: mitIch}});
+  const chk = ({data, error}) => { if (error) throw (error.code === '42501' || /row-level|nicht erlaubt/i.test(error.message || '') ? {message: KEINRECHT} : error); return data; };
+  const genau = rows => { if (!rows?.length) throw {message: KEINRECHT}; };
   api = {
     async alles() {
       const {data: sess} = await sb.auth.getSession();
@@ -34,8 +41,12 @@ if (live) {
     async login(email, password) { const {error} = await sb.auth.signInWithPassword({email, password}); if (error) throw error; },
     async logout() { await sb.auth.signOut(); },
     neu: async (t, d) => chk(await sb.from(t).insert(d).select().single()),
-    aendern: async (t, id, d) => chk(await sb.from(t).update(d).eq('id', id)),
-    loeschen: async (t, id) => chk(await sb.from(t).delete().eq('id', id)),
+    aendern: async (t, id, d) => genau(chk(await sb.from(t).update(d).eq('id', id).select('id'))),
+    loeschen: async (t, id) => genau(chk(await sb.from(t).delete().eq('id', id).select('id'))),
+    mitfahrt: async (tid, aid) => chk(await sb.rpc('mitfahrer_setzen', {tid, aid})),
+    hatPin: async tid => chk(await sb.rpc('hat_pin', {tid})),
+    pinSetzen: async (tid, pin) => chk(await sb.rpc('pin_setzen', {tid, pin})),
+    pinPruefen: async (tid, pin) => chk(await sb.rpc('pin_pruefen', {tid, pin})),
     stimme: async (gid, art, delta) => chk(await sb.rpc('gericht_stimme', {gid, art, delta})),
     abonnieren(cb) {
       let tm;
@@ -69,6 +80,8 @@ if (live) {
     async setzeBett(bett, wer) { D.teilnehmer.forEach(p => { if (p.bett_id === bett || p.id === wer) p.bett_id = null; }); const p = D.teilnehmer.find(x => x.id === wer); if (p) p.bett_id = bett; },
     async wuensche(tid, w, vorliebe) { const p = D.teilnehmer.find(x => x.id === tid); if (p) { p.zimmerwuensche = w; p.bett_vorliebe = vorliebe; } },
     async login() {}, async logout() {},
+    async mitfahrt(tid, aid) { const p = D.teilnehmer.find(x => x.id === tid); if (p) { p.auto_id = aid; if (aid) p.reiseart = 'mitfahrer'; } },
+    async hatPin() { return true; }, async pinSetzen() {}, async pinPruefen() { return true; },
     async neu(t, d) { const x = {id: uid(), ...d}; D[t].push(x); return x; },
     async aendern(t, id, d) {
       Object.assign(D[t].find(x => x.id === id), d);
@@ -76,6 +89,7 @@ if (live) {
     async loeschen(t, id) {
       D[t] = D[t].filter(x => x.id !== id);
       if (t === 'autos') D.teilnehmer.forEach(p => p.auto_id === id && (p.auto_id = null));
+      if (t === 'teilnehmer') D.teilnehmer.forEach(p => D.autos.some(a => a.fahrer_id === id && a.id === p.auto_id) && (p.auto_id = null));
       if (t === 'zimmer') { const ids = D.betten.filter(b => b.zimmer_id === id).map(b => b.id); D.betten = D.betten.filter(b => b.zimmer_id !== id); D.teilnehmer.forEach(p => ids.includes(p.bett_id) && (p.bett_id = null)); }
       if (t === 'betten') D.teilnehmer.forEach(p => p.bett_id === id && (p.bett_id = null));
       if (t === 'teilnehmer') { D.autos = D.autos.filter(a => a.fahrer_id !== id); D.leihe = D.leihe.filter(l => l.teilnehmer_id !== id); }
@@ -134,7 +148,7 @@ function meldung(text) {
 }
 async function tu(fn) {
   try { await fn(); await laden(); }
-  catch (e) { meldung('Das hat nicht geklappt: ' + (e.message || e)); await laden(); }
+  catch (e) { if (!e?.abbruch) meldung('Das hat nicht geklappt: ' + (e.message || e)); await laden(); }
 }
 
 /* ---------- Anzeige ---------- */
@@ -142,6 +156,10 @@ function zeichne() {
   document.body.classList.toggle('orga', orga);
   $('orga-login').hidden = orga; $('orga-inhalt').hidden = !orga;
   $('orga-raus').hidden = !orga || !live;
+  if (ich && !person(ich.id) && S.teilnehmer.length) merkeIch(null);
+  const iw = $('ich-waehlen');
+  if (document.activeElement !== iw) iw.innerHTML = '<option value="">Wer bist du?</option>' + [...S.teilnehmer].sort(nachName).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  zeichneIch();
   const T = S.teilnehmer;
   const mitBett = T.filter(p => p.bett_id).length;
   const plaetze = S.autos.reduce((s, a) => s + (+a.freie_plaetze || 0), 0);
@@ -306,6 +324,55 @@ async function laden() {
   else setTimeout(laden, 1500);
 }
 
+/* ---------- Wer bin ich? PIN-Abfrage ---------- */
+const istIch = pid => orga || (ich && ich.id === pid);
+let pinFertig = null;
+async function als(pid, grund = '') {
+  if (!pid) throw {message: 'Bitte eine Person auswählen.'};
+  if (istIch(pid)) return;
+  const p = person(pid);
+  let neu = false;
+  try { neu = !(await api.hatPin(pid)); } catch {}
+  $('pin-titel').textContent = neu ? `PIN festlegen für ${p?.name || ''}` : `Bist du ${p?.name || ''}?`;
+  $('pin-text').textContent = neu
+    ? 'Lege eine PIN (4 bis 8 Ziffern) fest. Damit kannst nur du deine Einträge ändern. Merk sie dir gut!'
+    : (grund || 'Gib deine PIN ein, um deine Einträge zu ändern.') + ' Die PIN bleibt auf diesem Gerät gespeichert.';
+  $('pin2-feld').hidden = !neu;
+  $('pin1').value = ''; $('pin2').value = ''; $('pin-fehler').textContent = '';
+  $('pin-dlg').dataset.pid = pid; $('pin-dlg').dataset.neu = neu ? '1' : '';
+  $('pin-dlg').showModal(); $('pin1').focus();
+  return new Promise((ok, nein) => { pinFertig = {ok, nein}; });
+}
+$('pin-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const d = $('pin-dlg'), pid = d.dataset.pid, pin = $('pin1').value.trim();
+  $('pin-fehler').textContent = '';
+  if (!/^\d{4,8}$/.test(pin)) { $('pin-fehler').textContent = 'Die PIN muss aus 4 bis 8 Ziffern bestehen.'; return; }
+  try {
+    if (d.dataset.neu) {
+      if (pin !== $('pin2').value.trim()) { $('pin-fehler').textContent = 'Die beiden PINs stimmen nicht überein.'; return; }
+      await api.pinSetzen(pid, pin);
+    }
+    if (!(await api.pinPruefen(pid, pin))) { $('pin-fehler').textContent = 'Falsche PIN.'; return; }
+    merkeIch({id: pid, pin});
+    d.close(); zeichneIch();
+    pinFertig?.ok(); pinFertig = null;
+  } catch (err) { $('pin-fehler').textContent = err.message || String(err); }
+});
+$('pin-abbrechen').addEventListener('click', () => $('pin-dlg').close());
+$('pin-dlg').addEventListener('close', () => { if (pinFertig) { pinFertig.nein({abbruch: true, message: 'Abgebrochen.'}); pinFertig = null; } });
+function zeichneIch() {
+  const p = ich && person(ich.id);
+  $('ich-name').textContent = p ? p.name : '';
+  $('ich-an').hidden = !p; $('ich-aus').hidden = !!p;
+}
+$('ich-wechseln').addEventListener('click', () => { merkeIch(null); zeichneIch(); });
+$('ich-waehlen').addEventListener('change', async e => {
+  const pid = e.target.value; e.target.value = '';
+  if (!pid) return;
+  try { merkeIch(null); await als(pid); meldung(`Hallo ${pname(pid)}! Du kannst jetzt deine Einträge ändern.`); } catch {}
+});
+
 /* ---------- Dialog ---------- */
 let onSave = null, onDel = null;
 function dialog(titel, html, save, del) {
@@ -318,6 +385,7 @@ function dialog(titel, html, save, del) {
   $('dlg-felder').querySelector('input,select')?.focus();
 }
 const feld = (id, label, val = '', typ = 'text', extra = '') => `<label>${label}<input id="${id}" type="${typ}" value="${esc(val)}" ${extra}></label>`;
+const meinWert = v => v || (ich && person(ich.id) ? ich.id : v);
 const wahl = (id, label, opts, val) => `<label>${label}<select id="${id}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 const wert = id => $(id).value.trim();
 
@@ -337,12 +405,14 @@ function personDialog(p = {}) {
         sportart: leer(wert('f-sport')), lernen: $('f-lernen').checked, lernen_notiz: leer(wert('f-lnotiz'))};
       if (!d.name) throw {message: 'Bitte einen Namen eingeben.'};
       if (d.reiseart !== 'mitfahrer') d.auto_id = null;
+      if (p.id) await als(p.id);
       const tid = p.id ? (await api.aendern('teilnehmer', p.id, d), p.id) : (await api.neu('teilnehmer', d)).id;
       if (orga && $('f-w0')) await api.wuensche(tid, [0,1,2,3,4].map(i => wert('f-w' + i)).filter(Boolean), leer(wert('f-vl')));
     },
     p.id && (async () => {
-      for (const a of S.autos.filter(a => a.fahrer_id === p.id)) for (const m of S.teilnehmer.filter(m => m.auto_id === a.id)) await api.aendern('teilnehmer', m.id, {auto_id: null});
+      await als(p.id);
       await api.loeschen('teilnehmer', p.id);
+      if (ich?.id === p.id) merkeIch(null);
     }));
 }
 
@@ -350,18 +420,20 @@ function autoDialog(a = {}) {
   const leute = [...S.teilnehmer].sort(nachName).map(p => [p.id, p.name]);
   if (!leute.length) { meldung('Trag zuerst die Fahrerin oder den Fahrer als Person ein.'); return; }
   dialog(a.id ? 'Auto bearbeiten' : 'Neues Auto',
-    wahl('f-fahrer', 'Wer fährt?', leute, a.fahrer_id) +
+    wahl('f-fahrer', 'Wer fährt?', leute, meinWert(a.fahrer_id)) +
     feld('f-start', 'Abfahrtsort', a.start_ort) +
     `<div class="reihe">${feld('f-abf', 'Abfahrt', fuerInput(a.abfahrt), 'datetime-local')}${feld('f-plaetze', 'Freie Plätze', a.freie_plaetze ?? 3, 'number', 'min="0" max="8"')}</div>` +
     feld('f-rueck', 'Rückfahrt', fuerInput(a.rueckfahrt), 'datetime-local') +
     feld('f-notiz', 'Notiz (z. B. Dachbox, Spritkosten teilen)', a.notiz),
     async () => {
       const d = {fahrer_id: wert('f-fahrer'), start_ort: leer(wert('f-start')), abfahrt: leer(wert('f-abf')), freie_plaetze: +wert('f-plaetze') || 0, rueckfahrt: leer(wert('f-rueck')), notiz: leer(wert('f-notiz'))};
+      if (a.id) await als(a.fahrer_id);
+      await als(d.fahrer_id);
       if (a.id) await api.aendern('autos', a.id, d); else await api.neu('autos', d);
       await api.aendern('teilnehmer', d.fahrer_id, {reiseart: 'fahrer', auto_id: null});
     },
     a.id && (async () => {
-      for (const m of S.teilnehmer.filter(m => m.auto_id === a.id)) await api.aendern('teilnehmer', m.id, {auto_id: null});
+      await als(a.fahrer_id);
       await api.loeschen('autos', a.id);
       if (person(a.fahrer_id)?.reiseart === 'fahrer') await api.aendern('teilnehmer', a.fahrer_id, {reiseart: 'offen'});
     }));
@@ -376,7 +448,7 @@ function leiheDialog(l = {}) {
   const was = l.was || (person(leute[0][0])?.sportart === 'snowboard' ? 'snowboard' : 'ski');
   const hk = (id, t, an) => `<label class="haken"><input type="checkbox" id="${id}" ${an ? 'checked' : ''}> ${t}</label>`;
   dialog(neu ? 'Ausrüstung leihen' : 'Leih-Eintrag bearbeiten',
-    wahl('l-wer', 'Wer?', leute, l.teilnehmer_id) +
+    wahl('l-wer', 'Wer?', leute, meinWert(l.teilnehmer_id)) +
     wahl('l-was', 'Was willst du leihen?', [['ski', 'Ski'], ['snowboard', 'Snowboard']], was) +
     `<div class="reihe">${feld('l-schuh', 'Schuhgröße (EU)', l.schuhgroesse, 'text', 'inputmode="decimal" placeholder="z. B. 42"')}${feld('l-groesse', 'Körpergröße in cm', l.koerpergroesse_cm, 'number', 'min="100" max="220" placeholder="z. B. 178"')}</div>` +
     hk('l-schuhe', 'Schuhe dazu', neu ? true : l.schuhe) + hk('l-stoecke', 'Stöcke dazu (nur Ski)', neu ? true : l.stoecke) + hk('l-helm', 'Helm dazu', l.helm) +
@@ -385,23 +457,26 @@ function leiheDialog(l = {}) {
       const d = {teilnehmer_id: wert('l-wer'), was: wert('l-was'), schuhgroesse: leer(wert('l-schuh')), koerpergroesse_cm: +wert('l-groesse') || null,
         schuhe: $('l-schuhe').checked, stoecke: $('l-stoecke').checked, helm: $('l-helm').checked, notiz: leer(wert('l-notiz'))};
       if (!d.schuhgroesse || !d.koerpergroesse_cm) throw {message: 'Bitte Schuhgröße und Körpergröße eintragen.'};
+      if (l.id) await als(l.teilnehmer_id);
+      await als(d.teilnehmer_id);
       if (l.id) await api.aendern('leihe', l.id, d); else await api.neu('leihe', d);
     },
-    l.id && (() => api.loeschen('leihe', l.id)));
+    l.id && (async () => { await als(l.teilnehmer_id); await api.loeschen('leihe', l.id); }));
 }
 
 function sucheDialog() {
   const leute = [...S.teilnehmer].filter(p => !p.auto_id && p.reiseart !== 'fahrer').sort(nachName).map(p => [p.id, p.name]);
   if (!leute.length) { meldung('Melde dich zuerst unter „Anmelden“ an.'); return; }
-  const erst = person(leute[0][0]);
+  const erst = person(meinWert('') && leute.some(l => l[0] === ich.id) ? ich.id : leute[0][0]);
   dialog('Ich suche eine Mitfahrt',
-    wahl('s-wer', 'Wer?', leute, '') +
+    wahl('s-wer', 'Wer?', leute, meinWert('')) +
     feld('s-ort', 'Von wo startest du?', erst?.wohnort, 'text', 'placeholder="z. B. München"') +
     feld('s-an', 'Wann willst du anreisen?', erst?.anreise || cfg.standardAnreise || '', 'date') +
     feld('s-notiz', 'Notiz (z. B. kann erst ab 16 Uhr, viel Gepäck)', erst?.notiz),
     async () => {
       const d = {reiseart: 'mitfahrer', wohnort: leer(wert('s-ort')), anreise: leer(wert('s-an')), notiz: leer(wert('s-notiz'))};
       if (!d.wohnort) throw {message: 'Bitte deinen Startort eintragen, damit Fahrer aus der Nähe dich finden.'};
+      await als(wert('s-wer'));
       await api.aendern('teilnehmer', wert('s-wer'), d);
     });
   $('s-wer').addEventListener('change', () => { const p = person(wert('s-wer')); $('s-ort').value = p?.wohnort || ''; $('s-notiz').value = p?.notiz || ''; });
@@ -413,7 +488,7 @@ function zugDialog(p = {}, vorlage = null) {
   if (!leute.length) { meldung('Melde dich zuerst an, dann kannst du deinen Zug eintragen.'); return; }
   const v = vorlage || p;
   dialog('Zugverbindung',
-    wahl('z-wer', 'Wer?', leute, p.id) +
+    wahl('z-wer', 'Wer?', leute, meinWert(p.id)) +
     `<div class="reihe">${feld('z-nr', 'Zugnummer', v.zug_nummer, 'text', 'placeholder="z. B. RJX 863" required')}${feld('z-von', 'Abfahrt in', v.zug_von, 'text', 'placeholder="z. B. München Hbf"')}</div>` +
     feld('z-abf', 'Abfahrtszeit', fuerInput(v.zug_abfahrt), 'datetime-local') +
     `<div class="reihe">${feld('z-bhf', 'Ankunft in', v.zug_bahnhof || 'Bischofshofen')}${feld('z-an', 'Ankunftszeit', fuerInput(v.zug_ankunft), 'datetime-local')}</div>` +
@@ -422,9 +497,11 @@ function zugDialog(p = {}, vorlage = null) {
       const d = {reiseart: 'zug', auto_id: null, zug_nummer: leer(wert('z-nr')), zug_von: leer(wert('z-von')), zug_abfahrt: leer(wert('z-abf')), zug_bahnhof: leer(wert('z-bhf')),
         zug_ankunft: leer(wert('z-an')), rueck_zug_nummer: leer(wert('z-rnr')), rueck_zug_abfahrt: leer(wert('z-rab'))};
       if (!d.zug_nummer) throw {message: 'Bitte die Zugnummer eintragen.'};
+      await als(wert('z-wer'));
       await api.aendern('teilnehmer', wert('z-wer'), d);
     },
     p.id && p.reiseart === 'zug' && (async () => {
+      await als(p.id);
       const d = {reiseart: 'offen'}; ZUGFELDER.forEach(f => d[f] = null);
       await api.aendern('teilnehmer', p.id, d);
     }));
@@ -459,7 +536,7 @@ function zimmerDialog(z = {}) {
 $('dlg-form').addEventListener('submit', async e => {
   e.preventDefault();
   try { await onSave(); $('dlg').close(); await laden(); }
-  catch (err) { $('dlg-fehler').textContent = err.message || String(err); }
+  catch (err) { $('dlg-fehler').textContent = err?.abbruch ? '' : err.message || String(err); }
 });
 $('dlg-abbrechen').addEventListener('click', () => $('dlg').close());
 $('dlg-loeschen').addEventListener('click', async () => {
@@ -467,7 +544,7 @@ $('dlg-loeschen').addEventListener('click', async () => {
   if (b.dataset.sicher !== '1') { b.dataset.sicher = '1'; b.textContent = 'Wirklich löschen?'; return; }
   b.dataset.sicher = ''; b.textContent = 'Löschen';
   try { await onDel(); $('dlg').close(); await laden(); }
-  catch (err) { $('dlg-fehler').textContent = err.message || String(err); }
+  catch (err) { $('dlg-fehler').textContent = err?.abbruch ? '' : err.message || String(err); }
 });
 $('dlg').addEventListener('close', () => { const b = $('dlg-loeschen'); b.dataset.sicher = ''; b.textContent = 'Löschen'; });
 
@@ -497,15 +574,23 @@ document.addEventListener('click', e => {
     if (b.dataset.sicher !== '1') { b.dataset.sicher = '1'; b.textContent = 'Löschen?'; setTimeout(() => { b.dataset.sicher = ''; b.textContent = '✕'; }, 3000); return; }
     tu(() => api.loeschen('gerichte', id));
   }
-  if (b.dataset.act === 'aussteigen') tu(() => api.aendern('teilnehmer', id, {auto_id: null}));
+  if (b.dataset.act === 'aussteigen') tu(async () => {
+    const fahrer = S.autos.find(a => a.id === person(id)?.auto_id)?.fahrer_id;
+    if (!istIch(fahrer)) await als(id);
+    await api.mitfahrt(id, null);
+  });
 });
 document.addEventListener('change', e => {
   const s = e.target;
-  if (s.dataset.act === 'einsteigen' && s.value) tu(() => api.aendern('teilnehmer', s.value, {auto_id: s.dataset.auto, reiseart: 'mitfahrer'}));
+  if (s.dataset.act === 'einsteigen' && s.value) {
+    const pid = s.value, aid = s.dataset.auto, fahrer = S.autos.find(a => a.id === aid)?.fahrer_id;
+    tu(async () => { if (!istIch(fahrer)) await als(pid); await api.mitfahrt(pid, aid); });
+  }
   if (s.dataset.act === 'zug-dazu' && s.value) {
     const v = person(s.dataset.von), d = {reiseart: 'zug', auto_id: null};
     ZUGFELDER.filter(f => !f.startsWith('rueck')).forEach(f => d[f] = v?.[f] ?? null);
-    tu(() => api.aendern('teilnehmer', s.value, d));
+    const pid = s.value;
+    tu(async () => { await als(pid); await api.aendern('teilnehmer', pid, d); });
   }
   if (s.dataset.act === 'bett') tu(async () => {
     await api.setzeBett(s.dataset.bett, s.value || null);
@@ -519,8 +604,12 @@ function reiseTipp() { $('a-reise-tipp').textContent = TIPPS[document.querySelec
 document.querySelectorAll('input[name="a-reise"]').forEach(r => r.addEventListener('change', reiseTipp));
 const wIds = [1,2,3,4,5].map(i => 'a-w' + i);
 $('a-lernen').addEventListener('change', () => $('a-lernen-feld').hidden = !$('a-lernen').checked);
-$('a-wer').addEventListener('change', () => {
+$('a-wer').addEventListener('change', async () => {
+  if ($('a-wer').value) {
+    try { await als($('a-wer').value); } catch { $('a-wer').value = ''; }
+  }
   const p = person($('a-wer').value) || {};
+  $('a-pin-feld').hidden = !!p.id;
   $('a-name').value = p.name || '';
   const sp = document.querySelector(`input[name="a-sport"][value="${p.sportart || 'ski'}"]`); if (sp) sp.checked = true;
   $('a-lernen').checked = !!p.lernen; $('a-lernen-feld').hidden = !p.lernen;
@@ -546,6 +635,9 @@ $('anm').addEventListener('submit', async e => {
   const id = $('a-wer').value;
   if (!name) { fehler.textContent = 'Bitte deinen Namen eintragen.'; return; }
   if (!id && S.teilnehmer.some(p => norm(p.name) === norm(name))) { fehler.textContent = 'Diesen Namen gibt es schon. Wähle ihn oben aus, um deine Angaben zu ändern.'; return; }
+  const pin = $('a-pin').value.trim();
+  if (!id && !/^\d{4,8}$/.test(pin)) { fehler.textContent = 'Bitte eine PIN aus 4 bis 8 Ziffern festlegen.'; return; }
+  if (!id && pin !== $('a-pin2').value.trim()) { fehler.textContent = 'Die beiden PINs stimmen nicht überein.'; return; }
   const reise = document.querySelector('input[name="a-reise"]:checked')?.value || 'offen';
   const alt = person(id);
   const d = {name, wohnort: leer(wert('a-ort')), reiseart: reise, ...(reise !== 'mitfahrer' && alt?.auto_id ? {auto_id: null} : {}),
@@ -554,14 +646,16 @@ $('anm').addEventListener('submit', async e => {
   const wue = wIds.map(wert).filter(Boolean), vl = document.querySelector('input[name="a-vl"]:checked')?.value || '';
   const btn = $('a-senden'); btn.disabled = true;
   try {
+    if (id) await als(id);
     const tid = id ? (await api.aendern('teilnehmer', id, d), id) : (await api.neu('teilnehmer', {...d, anreise: cfg.standardAnreise || null, abreise: cfg.standardAbreise || null})).id;
+    if (!id) { await api.pinSetzen(tid, pin); merkeIch({id: tid, pin}); }
     if (!id || wue.length || vl) await api.wuensche(tid, wue, leer(vl));
     await gerichtDazu(wert('a-gericht'), name);
-    $('anm').reset(); reiseTipp(); $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
+    $('anm').reset(); reiseTipp(); $('a-pin-feld').hidden = false; $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
     await laden();
     meldung(id ? `Gespeichert, ${name}.` : `Danke ${name}, du bist angemeldet!`);
     scrollTo({top: 0, behavior: 'smooth'});
-  } catch (err) { fehler.textContent = 'Das hat nicht geklappt: ' + (err.message || err); }
+  } catch (err) { if (!err?.abbruch) fehler.textContent = 'Das hat nicht geklappt: ' + (err.message || err); }
   btn.disabled = false;
 });
 $('g-form').addEventListener('submit', e => {
