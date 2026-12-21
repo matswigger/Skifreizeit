@@ -383,3 +383,6 @@ create policy "eigener kurs loeschen" on public.kurse for delete to anon, authen
 grant select, insert, update, delete on public.kurse to anon, authenticated;
 alter publication supabase_realtime add table public.kurse;
 -- Essen-Tab entfernt; Tabelle gerichte ist leer und wird nicht mehr genutzt.
+
+-- Jeder Name nur einmal (ohne Unterschied bei Groß-/Kleinschreibung und Leerzeichen)
+create unique index teilnehmer_name_eindeutig on public.teilnehmer (lower(regexp_replace(btrim(name), '\s+', ' ', 'g')));

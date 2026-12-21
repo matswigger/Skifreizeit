@@ -21,7 +21,7 @@ if (live) {
   // Jede Anfrage trägt die eigene Person und PIN mit, die Datenbank prüft sie
   const mitIch = (u, o = {}) => { const h = new Headers(o.headers || {}); if (ich) h.set('x-pins', JSON.stringify({[ich.id]: ich.pin})); return fetch(u, {...o, headers: h}); };
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {global: {fetch: mitIch}});
-  const chk = ({data, error}) => { if (error) throw (error.code === '42501' || /row-level|nicht erlaubt/i.test(error.message || '') ? {message: KEINRECHT} : error); return data; };
+  const chk = ({data, error}) => { if (error) throw (error.code === '42501' || /row-level|nicht erlaubt/i.test(error.message || '') ? {message: KEINRECHT} : error.code === '23505' && /name/.test(error.message || '') ? {message: 'Diesen Namen gibt es schon. Bitte wähle oben deinen Namen aus oder nimm z. B. deinen Nachnamen dazu.'} : error); return data; };
   const genau = rows => { if (!rows?.length) throw {message: KEINRECHT}; };
   api = {
     async alles() {
@@ -660,7 +660,7 @@ $('anm').addEventListener('submit', async e => {
   const fehler = $('a-fehler'); fehler.textContent = '';
   const id = $('a-wer').value;
   if (!name) { fehler.textContent = 'Bitte deinen Namen eintragen.'; return; }
-  if (!id && S.teilnehmer.some(p => norm(p.name) === norm(name))) { fehler.textContent = 'Diesen Namen gibt es schon. Wähle ihn oben aus, um deine Angaben zu ändern.'; return; }
+  if (S.teilnehmer.some(p => p.id !== id && norm(p.name) === norm(name))) { fehler.textContent = 'Diesen Namen gibt es schon. Wähle ihn oben aus, um deine Angaben zu ändern.'; return; }
   const pin = $('a-pin').value.trim();
   if (!id && !/^\d{4,8}$/.test(pin)) { fehler.textContent = 'Bitte eine PIN aus 4 bis 8 Ziffern festlegen.'; return; }
   if (!id && pin !== $('a-pin2').value.trim()) { fehler.textContent = 'Die beiden PINs stimmen nicht überein.'; return; }
