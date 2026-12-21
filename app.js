@@ -574,10 +574,12 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button[data-act]');
   if (!b) return;
   const id = b.dataset.id;
-  if (b.dataset.act === 'person') personDialog(person(id));
-  if (b.dataset.act === 'auto') autoDialog(S.autos.find(a => a.id === id));
-  if (b.dataset.act === 'zug') zugDialog(person(id));
-  if (b.dataset.act === 'leihe') leiheDialog(S.leihe.find(l => l.id === id));
+  // Fremde Einträge: erst PIN bestätigen, dann öffnet sich das Formular
+  const erst = (pid, f) => als(pid).then(f, e => { if (!e?.abbruch) meldung(e.message || String(e)); });
+  if (b.dataset.act === 'person') erst(id, () => personDialog(person(id)));
+  if (b.dataset.act === 'auto') { const a = S.autos.find(a => a.id === id); erst(a?.fahrer_id, () => autoDialog(a)); }
+  if (b.dataset.act === 'zug') erst(id, () => zugDialog(person(id)));
+  if (b.dataset.act === 'leihe') { const l = S.leihe.find(l => l.id === id); erst(l?.teilnehmer_id, () => leiheDialog(l)); }
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
   if (b.dataset.act === 'stimme') tu(() => stimmen(id, b.dataset.art));
   if (b.dataset.act === 'gericht-weg') {
