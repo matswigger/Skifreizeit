@@ -280,3 +280,86 @@ create policy "lesen" on leihe for select to anon, authenticated using (true);
 create policy "eigene leihe" on leihe for insert to anon, authenticated with check (ist_orga() or ich() = teilnehmer_id);
 create policy "eigene leihe aendern" on leihe for update to anon, authenticated using (ist_orga() or ich() = teilnehmer_id) with check (ist_orga() or ich() = teilnehmer_id);
 create policy "eigene leihe loeschen" on leihe for delete to anon, authenticated using (ist_orga() or ich() = teilnehmer_id);
+
+-- =====================================================================
+-- Master-PIN und PIN-Liste im Header x-pins (Stand 21.12.2026)
+-- Der Browser schickt x-pins = {"<teilnehmer_id>": "<pin>"}.
+-- darf(owner): Orga, oder PIN der Person selbst, oder eine Master-PIN.
+-- =====================================================================
+alter table pins add column if not exists ist_master boolean not null default false;
+-- Master festlegen (per Hand): update pins set ist_master = true where teilnehmer_id = '<id>';
+
+create or replace function public.darf(owner uuid) returns boolean
+language plpgsql stable security definer set search_path to 'public','extensions' as $$
+declare h json; m json; k text; v text;
+begin
+  if ist_orga() then return true; end if;
+  if owner is null then return false; end if;
+  h := nullif(current_setting('request.headers', true), '')::json;
+  if h is null or h->>'x-pins' is null then return false; end if;
+  begin m := (h->>'x-pins')::json; exception when others then return false; end;
+  for k, v in select * from json_each_text(m) loop
+    if (select count(*) from pin_fehlversuche where teilnehmer_id::text = k and zeit > now() - interval '15 minutes') >= 10 then continue; end if;
+    if k = owner::text and exists (select 1 from pins where teilnehmer_id = owner and pin_hash = crypt(v, pin_hash)) then return true; end if;
+    if exists (select 1 from pins where ist_master and teilnehmer_id::text = k and pin_hash = crypt(v, pin_hash)) then return true; end if;
+  end loop;
+  return false;
+end $$;
+
+create or replace function public.master_ids() returns setof uuid
+language sql stable security definer set search_path to 'public' as
+$$ select teilnehmer_id from pins where ist_master $$;
+
+drop function if exists public.pin_pruefen(uuid, text);
+create function public.pin_pruefen(tid uuid, pin text) returns text
+language plpgsql security definer set search_path to 'public','extensions' as $$
+begin
+  if (select count(*) from pin_fehlversuche where teilnehmer_id = tid and zeit > now() - interval '15 minutes') >= 10 then
+    raise exception 'Zu viele falsche Versuche. Bitte in 15 Minuten nochmal probieren.';
+  end if;
+  if exists (select 1 from pins where teilnehmer_id = tid and pin_hash = crypt(pin, pin_hash)) then return tid::text; end if;
+  if exists (select 1 from pins where ist_master and pin_hash = crypt(pin, pin_hash)) then
+    return (select teilnehmer_id::text from pins where ist_master and pin_hash = crypt(pin, pin_hash) limit 1);
+  end if;
+  insert into pin_fehlversuche(teilnehmer_id) values (tid);
+  return null;
+end $$;
+
+create or replace function public.pin_setzen(tid uuid, pin text) returns void
+language plpgsql security definer set search_path to 'public','extensions' as $$
+begin
+  if pin !~ '^\d{4,8}$' then raise exception 'Die PIN muss aus 4 bis 8 Ziffern bestehen.'; end if;
+  if exists (select 1 from pins where teilnehmer_id = tid) and not darf(tid) then
+    raise exception 'Für diese Person gibt es schon eine PIN.';
+  end if;
+  insert into pins(teilnehmer_id, pin_hash) values (tid, crypt(pin, gen_salt('bf')))
+  on conflict (teilnehmer_id) do update set pin_hash = excluded.pin_hash;
+end $$;
+
+create or replace function public.mitfahrer_setzen(tid uuid, aid uuid) returns void
+language plpgsql security definer set search_path to 'public' as $$
+declare alt uuid;
+begin
+  select a.fahrer_id into alt from teilnehmer t join autos a on a.id = t.auto_id where t.id = tid;
+  if not (darf(tid)
+          or (aid is not null and darf((select fahrer_id from autos where id = aid)))
+          or (aid is null and darf(alt))) then
+    raise exception 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
+  end if;
+  update teilnehmer set auto_id = aid, reiseart = case when aid is null then reiseart else 'mitfahrer' end where id = tid;
+end $$;
+
+create or replace function public.wuensche_setzen(tid uuid, w text[], vorliebe text default null) returns void
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  if not (darf(tid) or not exists (select 1 from pins where teilnehmer_id = tid)) then
+    raise exception 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
+  end if;
+  insert into zimmerwuensche(teilnehmer_id, wuensche, bett_vorliebe, updated_at)
+  values (tid, coalesce(w[1:5], '{}'), vorliebe, now())
+  on conflict (teilnehmer_id) do update set wuensche = excluded.wuensche, bett_vorliebe = excluded.bett_vorliebe, updated_at = now();
+end $$;
+
+grant execute on function public.master_ids(), public.pin_pruefen(uuid, text) to anon, authenticated;
+-- Update/Delete-Policies auf teilnehmer (darf(id)), autos (darf(fahrer_id)) und leihe (darf(teilnehmer_id)).
+-- Alte Funktionen ich() und pin_passt() wurden entfernt.
