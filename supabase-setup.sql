@@ -59,3 +59,31 @@ grant select, insert, update, delete on zimmer, betten, teilnehmer, autos to ano
 
 -- Live-Aktualisierung: Änderungen erscheinen sofort bei allen
 alter publication supabase_realtime add table zimmer, betten, teilnehmer, autos;
+
+-- Erweiterung: Anmeldung, Zimmerwünsche, Essen, Züge
+alter table autos alter column abfahrt type timestamp, alter column rueckfahrt type timestamp;
+alter table teilnehmer
+  add column sportart text check (sportart in ('ski','snowboard','beides','keins')),
+  add column lernen boolean not null default false,
+  add column lernen_notiz text,
+  add column zimmerwuensche text[] not null default '{}',
+  add column zug_nummer text, add column zug_von text, add column zug_abfahrt timestamp,
+  add column zug_bahnhof text, add column zug_ankunft timestamp,
+  add column rueck_zug_nummer text, add column rueck_zug_abfahrt timestamp;
+
+create table gerichte (
+  id uuid primary key default gen_random_uuid(),
+  name text not null, beschreibung text, von text,
+  stimmen int not null default 1,
+  created_at timestamptz default now()
+);
+alter table gerichte enable row level security;
+create policy "alle" on gerichte for all to anon, authenticated using (true) with check (true);
+grant select, insert, update, delete on gerichte to anon, authenticated;
+alter publication supabase_realtime add table gerichte;
+
+create or replace function gericht_stimme(gid uuid, delta int default 1)
+returns void language sql security invoker set search_path = public as $$
+  update gerichte set stimmen = greatest(stimmen + case when delta >= 0 then 1 else -1 end, 0) where id = gid;
+$$;
+grant execute on function gericht_stimme(uuid, int) to anon, authenticated;

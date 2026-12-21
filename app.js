@@ -38,6 +38,7 @@ if (live) {
     const a = [{id: uid(), fahrer_id: t[0].id, start_ort: 'München Hbf', abfahrt: '2027-01-09T08:00', freie_plaetze: 4, rueckfahrt: '2027-01-15T10:00', notiz: 'Dachbox ist dabei'},
                {id: uid(), fahrer_id: t[6].id, start_ort: 'Ulm', abfahrt: '2027-01-09T07:00', freie_plaetze: 3, rueckfahrt: null, notiz: ''}];
     t[1].auto_id = a[0].id; t[2].auto_id = a[0].id;
+    Object.assign(t[3], {zug_nummer: 'RJX 863', zug_von: 'Stuttgart Hbf', zug_abfahrt: '2027-01-09T09:12', zug_bahnhof: 'Bischofshofen', zug_ankunft: '2027-01-09T14:31'});
     const z = [{id: uid(), name: 'Zimmer 1', etage: 'EG', sortierung: 1}, {id: uid(), name: 'Matratzenlager', etage: 'DG', sortierung: 2}];
     const b = [['Doppelbett links',0],['Doppelbett rechts',0],['Einzelbett',0],['Platz 1',1],['Platz 2',1],['Platz 3',1],['Platz 4',1]].map(([n,i]) => ({id: uid(), zimmer_id: z[i].id, bezeichnung: n}));
     t[0].bett_id = b[0].id; t[1].bett_id = b[1].id; t[4].bett_id = b[3].id;
@@ -119,7 +120,7 @@ function zeichne() {
   const liste = [...T].sort(nachName).filter(p => !q || [p.name, p.wohnort, p.notiz].join(' ').toLowerCase().includes(q));
   $('personen').innerHTML = liste.length ? liste.map(p => {
     const auto = S.autos.find(a => a.id === p.auto_id);
-    const art = p.reiseart === 'mitfahrer' && auto ? `Fährt mit ${esc(pname(auto.fahrer_id))}` : REISEART[p.reiseart] || p.reiseart;
+    const art = p.reiseart === 'mitfahrer' && auto ? `Fährt mit ${esc(pname(auto.fahrer_id))}` : p.reiseart === 'zug' && p.zug_nummer ? `Zug ${esc(p.zug_nummer)}${p.zug_ankunft ? ', an ' + esc(zeit(p.zug_ankunft)) : ''}` : REISEART[p.reiseart] || p.reiseart;
     const kl = p.reiseart === 'fahrer' ? 'fahrer' : (p.reiseart === 'offen' || (p.reiseart === 'mitfahrer' && !auto)) ? 'offen' : '';
     return `<tr>
       <td><span class="name">${esc(p.name)}</span>${p.notiz ? `<span class="notiz">${esc(p.notiz)}</span>` : ''}</td>
@@ -156,7 +157,31 @@ function zeichne() {
 
   const li = (arr, extra) => arr.length ? arr.map(p => `<li><span><b>${esc(p.name)}</b>${p.wohnort ? ' aus ' + esc(p.wohnort) : ''}${p.anreise ? ', ab ' + esc(tag(p.anreise)) : ''}</span>${extra ? extra(p) : ''}</li>`).join('') : '<li class="leer">Niemand.</li>';
   $('suchende').innerHTML = li(T.filter(p => p.reiseart === 'mitfahrer' && !p.auto_id).sort((a, b) => (a.wohnort || '').localeCompare(b.wohnort || '', 'de')));
-  $('zug').innerHTML = li(T.filter(p => p.reiseart === 'zug' || p.reiseart === 'sonstiges').sort(nachName), p => p.notiz ? `<span class="notiz">${esc(p.notiz)}</span>` : '');
+  $('zug').innerHTML = li(T.filter(p => p.reiseart === 'sonstiges').sort(nachName), p => p.notiz ? `<span class="notiz">${esc(p.notiz)}</span>` : '');
+  // Züge nach Zugnummer und Ankunftstag gruppieren
+  const zg = new Map();
+  T.filter(p => p.reiseart === 'zug').forEach(p => {
+    const k = p.zug_nummer ? norm(p.zug_nummer).replace(/\s/g, '') + '|' + String(p.zug_ankunft || p.zug_abfahrt || '').slice(0, 10) : '';
+    if (!zg.has(k)) zg.set(k, []); zg.get(k).push(p);
+  });
+  const nichtZug = T.filter(p => p.reiseart !== 'zug' && p.reiseart !== 'fahrer' && !p.auto_id).sort(nachName);
+  const zkarten = [...zg].filter(([k]) => k).sort((a, b) => String(a[1][0].zug_ankunft || '').localeCompare(String(b[1][0].zug_ankunft || ''))).map(([k, ps]) => {
+    const z = ps.find(p => p.zug_ankunft) || ps[0];
+    const rueck = [...new Set(ps.filter(p => p.rueck_zug_nummer).map(p => `${p.name}: ${p.rueck_zug_nummer}${p.rueck_zug_abfahrt ? ', ' + zeit(p.rueck_zug_abfahrt) : ''}`))];
+    return `<article class="karte">
+      <header><div><h3>${esc(z.zug_nummer)}</h3>
+        <div class="meta">${z.zug_von ? 'ab ' + esc(z.zug_von) + (z.zug_abfahrt ? ', ' + esc(zeit(z.zug_abfahrt)) : '') : ''}</div>
+        <div class="meta"><b>an ${esc(z.zug_bahnhof || 'Bischofshofen')}${z.zug_ankunft ? ', ' + esc(zeit(z.zug_ankunft)) : ''}</b></div></div></header>
+      <ul class="mitf">${ps.sort(nachName).map(p => `<li><span>${esc(p.name)}</span><button class="mini" data-act="zug" data-id="${esc(p.id)}">Bearbeiten</button></li>`).join('')}</ul>
+      ${rueck.length ? `<div class="meta">Rückfahrt: ${rueck.map(esc).join('; ')}</div>` : ''}
+      <select data-act="zug-dazu" data-von="${esc(z.id)}" aria-label="Auch mit diesem Zug fahren">
+        <option value="">+ Ich nehme auch diesen Zug</option>${nichtZug.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+    </article>`;
+  });
+  const ohneNr = zg.get('') || [];
+  if (ohneNr.length) zkarten.push(`<article class="karte"><header><div><h3>Zug, Verbindung noch offen</h3><div class="meta">Kommen mit dem Zug, haben aber noch keine Zugnummer eingetragen.</div></div></header>
+    <ul class="mitf">${ohneNr.sort(nachName).map(p => `<li><span>${esc(p.name)}</span><button class="mini" data-act="zug" data-id="${esc(p.id)}">Zug eintragen</button></li>`).join('')}</ul></article>`);
+  $('zuege').innerHTML = zkarten.join('') || '<p class="leer">Noch keine Zugverbindung eingetragen.</p>';
   $('offen').innerHTML = li(T.filter(p => p.reiseart === 'offen').sort(nachName), p => `<button class="mini" data-act="person" data-id="${esc(p.id)}">Eintragen</button>`);
 
   // Betten
@@ -283,6 +308,29 @@ function autoDialog(a = {}) {
     }));
 }
 
+const ZUGFELDER = ['zug_nummer', 'zug_von', 'zug_abfahrt', 'zug_bahnhof', 'zug_ankunft', 'rueck_zug_nummer', 'rueck_zug_abfahrt'];
+function zugDialog(p = {}, vorlage = null) {
+  const leute = [...S.teilnehmer].sort(nachName).map(x => [x.id, x.name]);
+  if (!leute.length) { meldung('Melde dich zuerst an, dann kannst du deinen Zug eintragen.'); return; }
+  const v = vorlage || p;
+  dialog('Zugverbindung',
+    wahl('z-wer', 'Wer?', leute, p.id) +
+    `<div class="reihe">${feld('z-nr', 'Zugnummer', v.zug_nummer, 'text', 'placeholder="z. B. RJX 863" required')}${feld('z-von', 'Abfahrt in', v.zug_von, 'text', 'placeholder="z. B. München Hbf"')}</div>` +
+    feld('z-abf', 'Abfahrtszeit', fuerInput(v.zug_abfahrt), 'datetime-local') +
+    `<div class="reihe">${feld('z-bhf', 'Ankunft in', v.zug_bahnhof || 'Bischofshofen')}${feld('z-an', 'Ankunftszeit', fuerInput(v.zug_ankunft), 'datetime-local')}</div>` +
+    `<div class="reihe">${feld('z-rnr', 'Rückfahrt: Zugnummer', v.rueck_zug_nummer)}${feld('z-rab', 'Rückfahrt: Abfahrt', fuerInput(v.rueck_zug_abfahrt), 'datetime-local')}</div>`,
+    async () => {
+      const d = {reiseart: 'zug', auto_id: null, zug_nummer: leer(wert('z-nr')), zug_von: leer(wert('z-von')), zug_abfahrt: leer(wert('z-abf')), zug_bahnhof: leer(wert('z-bhf')),
+        zug_ankunft: leer(wert('z-an')), rueck_zug_nummer: leer(wert('z-rnr')), rueck_zug_abfahrt: leer(wert('z-rab'))};
+      if (!d.zug_nummer) throw {message: 'Bitte die Zugnummer eintragen.'};
+      await api.aendern('teilnehmer', wert('z-wer'), d);
+    },
+    p.id && p.reiseart === 'zug' && (async () => {
+      const d = {reiseart: 'offen'}; ZUGFELDER.forEach(f => d[f] = null);
+      await api.aendern('teilnehmer', p.id, d);
+    }));
+}
+
 function zimmerDialog(z = {}) {
   const bs = S.betten.filter(b => b.zimmer_id === z.id);
   dialog(z.id ? 'Zimmer bearbeiten' : 'Neues Zimmer',
@@ -329,6 +377,7 @@ $('dlg').addEventListener('close', () => { const b = $('dlg-loeschen'); b.datase
 
 $('neu-person').addEventListener('click', () => personDialog());
 $('neu-auto').addEventListener('click', () => autoDialog());
+$('neu-zug').addEventListener('click', () => zugDialog());
 $('neu-zimmer').addEventListener('click', () => zimmerDialog());
 $('suche').addEventListener('input', zeichne);
 
@@ -338,6 +387,7 @@ document.addEventListener('click', e => {
   const id = b.dataset.id;
   if (b.dataset.act === 'person') personDialog(person(id));
   if (b.dataset.act === 'auto') autoDialog(S.autos.find(a => a.id === id));
+  if (b.dataset.act === 'zug') zugDialog(person(id));
   if (b.dataset.act === 'zimmer') zimmerDialog(S.zimmer.find(z => z.id === id));
   if (b.dataset.act === 'stimme') tu(async () => {
     const an = !gestimmt.has(id);
@@ -353,6 +403,11 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const s = e.target;
   if (s.dataset.act === 'einsteigen' && s.value) tu(() => api.aendern('teilnehmer', s.value, {auto_id: s.dataset.auto, reiseart: 'mitfahrer'}));
+  if (s.dataset.act === 'zug-dazu' && s.value) {
+    const v = person(s.dataset.von), d = {reiseart: 'zug', auto_id: null};
+    ZUGFELDER.filter(f => !f.startsWith('rueck')).forEach(f => d[f] = v?.[f] ?? null);
+    tu(() => api.aendern('teilnehmer', s.value, d));
+  }
   if (s.dataset.act === 'bett') tu(async () => {
     if (s.dataset.alt) await api.aendern('teilnehmer', s.dataset.alt, {bett_id: null});
     if (s.value) await api.aendern('teilnehmer', s.value, {bett_id: s.dataset.bett});
