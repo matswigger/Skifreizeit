@@ -167,3 +167,5 @@ button.link{border:0;background:none;padding:0;min-height:0;color:var(--rot);tex
 .regel{background:var(--karte);border:1px solid var(--linie);border-left:6px solid var(--rot);border-radius:14px;padding:16px}
 .regel h3{margin-bottom:6px}
 .regel p{margin:0}
+.regel.regenbogen{border-left:0;position:relative;padding-left:22px;overflow:hidden}
+.regel.regenbogen::before{content:"";position:absolute;inset:0 auto 0 0;width:6px;background:linear-gradient(#e40303 0 16.66%,#ff8c00 0 33.33%,#ffed00 0 50%,#008026 0 66.66%,#24408e 0 83.33%,#732982 0)}
