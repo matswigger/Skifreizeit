@@ -55,5 +55,7 @@ create policy "alle" on betten     for all to anon, authenticated using (true) w
 create policy "alle" on teilnehmer for all to anon, authenticated using (true) with check (true);
 create policy "alle" on autos      for all to anon, authenticated using (true) with check (true);
 
+grant select, insert, update, delete on zimmer, betten, teilnehmer, autos to anon, authenticated;
+
 -- Live-Aktualisierung: Änderungen erscheinen sofort bei allen
 alter publication supabase_realtime add table zimmer, betten, teilnehmer, autos;
