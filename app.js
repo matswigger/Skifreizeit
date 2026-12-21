@@ -6,9 +6,11 @@ const TABELLEN = ['teilnehmer', 'autos', 'zimmer', 'betten', 'gerichte', 'leihe'
 const SPORT = {ski: 'Ski', snowboard: 'Snowboard', beides: 'Ski & Board', keins: 'Fährt nicht'};
 const REISEART = {offen:'Noch offen', fahrer:'Fährt Auto', mitfahrer:'Fährt mit', zug:'Zug', sonstiges:'Sonstiges'};
 let orga = false;
-// Wer bin ich auf diesem Gerät? {id, pin}, nur lokal gespeichert
-let ich = (() => { try { return JSON.parse(localStorage.getItem('ski-ich') || 'null'); } catch { return null; } })();
-const merkeIch = v => { ich = v; try { v ? localStorage.setItem('ski-ich', JSON.stringify(v)) : localStorage.removeItem('ski-ich'); } catch {} };
+// Wer bin ich? {id, pin}. Nur für diese Browser-Sitzung gemerkt (Tab zu = abgemeldet)
+try { localStorage.removeItem('ski-ich'); } catch {}
+let ich = (() => { try { return JSON.parse(sessionStorage.getItem('ski-ich') || 'null'); } catch { return null; } })();
+const merkeIch = v => { ich = v; try { v ? sessionStorage.setItem('ski-ich', JSON.stringify(v)) : sessionStorage.removeItem('ski-ich'); } catch {} };
+let masterIds = [];
 const KEINRECHT = 'Das darfst nur die Person selbst (mit PIN) oder die Orga ändern.';
 let S = {teilnehmer: [], autos: [], zimmer: [], betten: [], gerichte: [], leihe: []};
 
@@ -17,7 +19,7 @@ const live = !!(cfg.supabaseUrl && cfg.supabaseKey && window.supabase);
 let api;
 if (live) {
   // Jede Anfrage trägt die eigene Person und PIN mit, die Datenbank prüft sie
-  const mitIch = (u, o = {}) => { const h = new Headers(o.headers || {}); if (ich) { h.set('x-person', ich.id); h.set('x-pin', ich.pin); } return fetch(u, {...o, headers: h}); };
+  const mitIch = (u, o = {}) => { const h = new Headers(o.headers || {}); if (ich) h.set('x-pins', JSON.stringify({[ich.id]: ich.pin})); return fetch(u, {...o, headers: h}); };
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {global: {fetch: mitIch}});
   const chk = ({data, error}) => { if (error) throw (error.code === '42501' || /row-level|nicht erlaubt/i.test(error.message || '') ? {message: KEINRECHT} : error); return data; };
   const genau = rows => { if (!rows?.length) throw {message: KEINRECHT}; };
@@ -27,6 +29,7 @@ if (live) {
       orga = !!sess?.session && !!chk(await sb.rpc('ist_orga'));
       const r = await Promise.all(TABELLEN.map(t => sb.from(t).select('*').order('created_at')));
       TABELLEN.forEach((t, i) => S[t] = chk(r[i]));
+      try { masterIds = (chk(await sb.rpc('master_ids')) || []).map(x => typeof x === 'string' ? x : x.master_ids); } catch { masterIds = []; }
       if (orga) {
         const [w, b] = await Promise.all([sb.from('zimmerwuensche').select('*'), sb.from('bettbelegung').select('*')]);
         const W = new Map(chk(w).map(x => [x.teilnehmer_id, x])), B = new Map(chk(b).map(x => [x.teilnehmer_id, x.bett_id]));
@@ -81,7 +84,7 @@ if (live) {
     async wuensche(tid, w, vorliebe) { const p = D.teilnehmer.find(x => x.id === tid); if (p) { p.zimmerwuensche = w; p.bett_vorliebe = vorliebe; } },
     async login() {}, async logout() {},
     async mitfahrt(tid, aid) { const p = D.teilnehmer.find(x => x.id === tid); if (p) { p.auto_id = aid; if (aid) p.reiseart = 'mitfahrer'; } },
-    async hatPin() { return true; }, async pinSetzen() {}, async pinPruefen() { return true; },
+    async hatPin() { return true; }, async pinSetzen() {}, async pinPruefen(tid) { return tid; },
     async neu(t, d) { const x = {id: uid(), ...d}; D[t].push(x); return x; },
     async aendern(t, id, d) {
       Object.assign(D[t].find(x => x.id === id), d);
@@ -325,7 +328,8 @@ async function laden() {
 }
 
 /* ---------- Wer bin ich? PIN-Abfrage ---------- */
-const istIch = pid => orga || (ich && ich.id === pid);
+const istMaster = () => !!ich && masterIds.includes(ich.id);
+const istIch = pid => orga || (!!ich && (ich.id === pid || istMaster()));
 let pinFertig = null;
 async function als(pid, grund = '') {
   if (!pid) throw {message: 'Bitte eine Person auswählen.'};
@@ -336,7 +340,7 @@ async function als(pid, grund = '') {
   $('pin-titel').textContent = neu ? `PIN festlegen für ${p?.name || ''}` : `Bist du ${p?.name || ''}?`;
   $('pin-text').textContent = neu
     ? 'Lege eine PIN (4 bis 8 Ziffern) fest. Damit kannst nur du deine Einträge ändern. Merk sie dir gut!'
-    : (grund || 'Gib deine PIN ein, um deine Einträge zu ändern.') + ' Die PIN bleibt auf diesem Gerät gespeichert.';
+    : (grund || 'Gib deine PIN ein, um diesen Eintrag zu ändern.') + ' Du bleibst angemeldet, bis du das Browserfenster schließt oder dich oben abmeldest.';
   $('pin2-feld').hidden = !neu;
   $('pin1').value = ''; $('pin2').value = ''; $('pin-fehler').textContent = '';
   $('pin-dlg').dataset.pid = pid; $('pin-dlg').dataset.neu = neu ? '1' : '';
@@ -353,8 +357,10 @@ $('pin-form').addEventListener('submit', async e => {
       if (pin !== $('pin2').value.trim()) { $('pin-fehler').textContent = 'Die beiden PINs stimmen nicht überein.'; return; }
       await api.pinSetzen(pid, pin);
     }
-    if (!(await api.pinPruefen(pid, pin))) { $('pin-fehler').textContent = 'Falsche PIN.'; return; }
-    merkeIch({id: pid, pin});
+    const wer = await api.pinPruefen(pid, pin);
+    if (!wer) { $('pin-fehler').textContent = 'Falsche PIN.'; return; }
+    if (wer !== pid && !masterIds.includes(wer)) masterIds.push(wer);
+    merkeIch({id: wer, pin});
     d.close(); zeichneIch();
     pinFertig?.ok(); pinFertig = null;
   } catch (err) { $('pin-fehler').textContent = err.message || String(err); }
@@ -373,7 +379,7 @@ function zeichneIch() {
     $('a-wer-feld').hidden = !!id;
     $('a-wer').dispatchEvent(new Event('change'));
   }
-  $('ich-name').textContent = p ? p.name : '';
+  $('ich-name').textContent = p ? p.name + (istMaster() ? ' (Master-PIN)' : '') : '';
   $('ich-an').hidden = !p; $('ich-aus').hidden = !!p;
 }
 $('ich-wechseln').addEventListener('click', () => { merkeIch(null); zeichneIch(); });
