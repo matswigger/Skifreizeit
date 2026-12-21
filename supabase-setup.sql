@@ -101,3 +101,63 @@ alter table leihe enable row level security;
 create policy "alle" on leihe for all to anon, authenticated using (true) with check (true);
 grant select, insert, update, delete on leihe to anon, authenticated;
 alter publication supabase_realtime add table leihe;
+
+-- Orga-Bereich: Bettenplan, Zimmerwünsche und Löschen von Gerichten nur für Organisatoren
+create table organisatoren (email text primary key);
+alter table organisatoren enable row level security;
+revoke all on organisatoren from anon, authenticated;
+insert into organisatoren(email) values ('matswigger2001@gmail.com');
+
+create or replace function ist_orga() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from organisatoren where lower(email) = lower(coalesce(auth.jwt()->>'email', '')));
+$$;
+grant execute on function ist_orga() to anon, authenticated;
+
+create table zimmerwuensche (
+  teilnehmer_id uuid primary key references teilnehmer(id) on delete cascade,
+  wuensche text[] not null default '{}',
+  bett_vorliebe text,
+  updated_at timestamptz default now()
+);
+alter table zimmerwuensche enable row level security;
+create policy "orga" on zimmerwuensche for all to authenticated using (ist_orga()) with check (ist_orga());
+grant select, insert, update, delete on zimmerwuensche to authenticated;
+
+create or replace function wuensche_setzen(tid uuid, w text[], vorliebe text default null)
+returns void language sql security definer set search_path = public as $$
+  insert into zimmerwuensche(teilnehmer_id, wuensche, bett_vorliebe, updated_at)
+  values (tid, coalesce(w[1:5], '{}'), vorliebe, now())
+  on conflict (teilnehmer_id) do update set wuensche = excluded.wuensche, bett_vorliebe = excluded.bett_vorliebe, updated_at = now();
+$$;
+revoke all on function wuensche_setzen(uuid, text[], text) from public;
+grant execute on function wuensche_setzen(uuid, text[], text) to anon, authenticated;
+
+create table bettbelegung (
+  bett_id uuid primary key references betten(id) on delete cascade,
+  teilnehmer_id uuid not null unique references teilnehmer(id) on delete cascade
+);
+alter table bettbelegung enable row level security;
+create policy "orga" on bettbelegung for all to authenticated using (ist_orga()) with check (ist_orga());
+grant select, insert, update, delete on bettbelegung to authenticated;
+
+alter publication supabase_realtime add table zimmerwuensche, bettbelegung;
+
+alter table teilnehmer drop column zimmerwuensche, drop column bett_id;
+
+drop policy "alle" on zimmer; drop policy "alle" on betten;
+create policy "lesen" on zimmer for select to anon, authenticated using (true);
+create policy "orga" on zimmer for all to authenticated using (ist_orga()) with check (ist_orga());
+create policy "lesen" on betten for select to anon, authenticated using (true);
+create policy "orga" on betten for all to authenticated using (ist_orga()) with check (ist_orga());
+
+-- Gerichte: alle dürfen lesen und vorschlagen, abstimmen nur über die Funktion, löschen/ändern nur Orga
+drop policy "alle" on gerichte;
+create policy "lesen" on gerichte for select to anon, authenticated using (true);
+create policy "vorschlagen" on gerichte for insert to anon, authenticated with check (stimmen = 1);
+create policy "orga" on gerichte for all to authenticated using (ist_orga()) with check (ist_orga());
+revoke update, delete on gerichte from anon;
+create or replace function gericht_stimme(gid uuid, delta int default 1)
+returns void language sql security definer set search_path = public as $$
+  update gerichte set stimmen = greatest(stimmen + case when delta >= 0 then 1 else -1 end, 0) where id = gid;
+$$;

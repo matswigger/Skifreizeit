@@ -274,7 +274,7 @@ function zeichne() {
       <div><b>${esc(g.name)}</b>${g.von ? `<span class="notiz">vorgeschlagen von ${esc(g.von)}</span>` : ''}</div>
       <div class="knopfe"><span class="meta">${g.stimmen} ${g.stimmen === 1 ? 'Stimme' : 'Stimmen'}</span>
         <button class="mini ${gestimmt.has(g.id) ? 'an' : ''}" data-act="stimme" data-id="${esc(g.id)}" aria-pressed="${gestimmt.has(g.id)}">${gestimmt.has(g.id) ? 'Will ich auch ✓' : 'Will ich auch'}</button>
-        <button class="mini gefahr" data-act="gericht-weg" data-id="${esc(g.id)}" aria-label="Gericht entfernen">✕</button></div>
+        ${orga ? `<button class="mini gefahr" data-act="gericht-weg" data-id="${esc(g.id)}" aria-label="Gericht entfernen">✕</button>` : ''}</div>
       <div class="balken"><i style="width:${Math.round(g.stimmen / max * 100)}%"></i></div></li>`).join('') : '<li class="leer">Noch keine Vorschläge.</li>';
 
   $('ohnebett').innerHTML = ohne.length ? ohne.map(p => `<li>${esc(p.name)}</li>`).join('') : '<li class="leer" style="background:none">Alle haben ein Bett.</li>';
