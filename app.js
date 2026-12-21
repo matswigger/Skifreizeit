@@ -104,6 +104,17 @@ function finde(wunsch, ausser) {
   const vorn = andere.filter(p => norm(p.name).split(' ')[0] === w || norm(p.name).startsWith(w + ' '));
   return vorn.length === 1 ? vorn[0] : null;
 }
+function wunschChips(p, extra = '') {
+  const zp = zimmerVon(p);
+  const ws = (p.zimmerwuensche || []).map(w => {
+    const q = finde(w, p.id);
+    const kl = q && zp && zimmerVon(q) === zp ? 'ok' : q ? 'da' : 'fehlt';
+    const titel = q ? (kl === 'ok' ? 'im selben Zimmer' : q.name + (q.bett_id ? ', schläft in ' + bettText(q.bett_id) : ', noch ohne Bett')) : 'noch nicht zugeordnet';
+    return `<span class="w ${kl}" title="${esc(titel)}">${esc(q ? q.name : w)}</span>`;
+  }).join('');
+  const vl = p.bett_vorliebe ? `<span class="w da">${p.bett_vorliebe === 'oben' ? 'oben' : 'unten'}</span>` : '';
+  return ws || vl ? `<div class="wzeile ${extra}">Wünscht sich: ${ws}${vl}</div>` : '';
+}
 const zimmerVon = p => S.betten.find(b => b.id === p?.bett_id)?.zimmer_id;
 const bettSort = (a, b) => (a.bezeichnung || '').localeCompare(b.bezeichnung || '', 'de', {numeric: true});
 // Eigene Stimmen pro Gericht ('ja' oder 'nein'), nur in diesem Browser gemerkt
@@ -230,7 +241,7 @@ function zeichne() {
         return `<div class="bett"><label for="b-${esc(b.id)}">${esc(b.bezeichnung)}</label>
           <select id="b-${esc(b.id)}" class="${wer ? '' : 'frei'}" data-act="bett" data-bett="${esc(b.id)}" data-alt="${esc(wer?.id || '')}">
             <option value="">frei</option>${opts.map(p => `<option value="${esc(p.id)}" ${wer && p.id === wer.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
-          </select></div>`;
+          </select>${wer ? wunschChips(wer, 'klein-w') : ''}</div>`;
       }).join('') || '<p class="leer">Noch keine Betten.</p>'}
     </article>`;
   }).join('') : '<p class="leer">Noch keine Zimmer angelegt. Leg mit „+ Zimmer“ die Zimmer der Hütte an.</p>';

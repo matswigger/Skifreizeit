@@ -154,3 +154,5 @@ button.an{background:var(--gruen);border-color:var(--gruen);color:#fff}
 body:not(.orga) .nur-orga{display:none}
 button.aus{background:var(--rot);border-color:var(--rot);color:#fff}
 .gerichte .balken{background:light-dark(#f6d3d8,#4a1720)}
+.wzeile{grid-column:1/-1;font-size:13px;color:var(--leise);margin:-2px 0 4px}
+.wzeile .w{font-size:13px;padding:1px 8px}
