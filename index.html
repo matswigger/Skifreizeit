@@ -51,6 +51,16 @@
           </div></fieldset>
         <label class="haken"><input type="checkbox" id="a-lernen"> Ich möchte noch etwas lernen</label>
         <label id="a-lernen-feld" hidden>Was möchtest du lernen?<input id="a-lernen-notiz" placeholder="z. B. Anfänger, Carven, Tiefschnee, Umstieg aufs Board"></label>
+        <fieldset><legend>Wie reist du an?</legend>
+          <div class="wahlreihe">
+            <label class="pille"><input type="radio" name="a-reise" value="offen" checked><span>Weiß noch nicht</span></label>
+            <label class="pille"><input type="radio" name="a-reise" value="mitfahrer"><span>Suche Mitfahrt</span></label>
+            <label class="pille"><input type="radio" name="a-reise" value="fahrer"><span>Fahre selbst Auto</span></label>
+            <label class="pille"><input type="radio" name="a-reise" value="zug"><span>Zug</span></label>
+          </div>
+          <label style="margin-top:10px;display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:15px">Von wo startest du?<input id="a-ort" placeholder="z. B. München"></label>
+          <p class="klein" id="a-reise-tipp" style="margin:6px 0 0"></p>
+        </fieldset>
         <fieldset><legend>Mit wem möchtest du am liebsten auf ein Zimmer? (bis zu 5)</legend>
           <p class="klein" style="margin:0 0 8px">Einfach Namen eintragen, auch wenn die Person noch nicht angemeldet ist. Wir ordnen das später zu.</p>
           <p class="klein" id="a-whinweis" hidden style="margin:0 0 8px">Deine bisherigen Wünsche kann hier niemand sehen. Lass die Felder leer, um sie zu behalten, oder trag alle neu ein.</p>
@@ -97,6 +107,7 @@
   <section id="v-anreise" class="view" hidden>
     <div class="leiste">
       <h2>Fahrgemeinschaften</h2>
+      <button id="neu-suche">Ich suche eine Mitfahrt</button>
       <button class="primaer" id="neu-auto">+ Ich fahre mit dem Auto</button>
     </div>
     <div class="karten" id="autos"></div>

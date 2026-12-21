@@ -186,7 +186,7 @@ function zeichne() {
   }).join('') : '<p class="leer">Noch kein Auto eingetragen.</p>';
 
   const li = (arr, extra) => arr.length ? arr.map(p => `<li><span><b>${esc(p.name)}</b>${p.wohnort ? ' aus ' + esc(p.wohnort) : ''}${p.anreise ? ', ab ' + esc(tag(p.anreise)) : ''}</span>${extra ? extra(p) : ''}</li>`).join('') : '<li class="leer">Niemand.</li>';
-  $('suchende').innerHTML = li(T.filter(p => p.reiseart === 'mitfahrer' && !p.auto_id).sort((a, b) => (a.wohnort || '').localeCompare(b.wohnort || '', 'de')));
+  $('suchende').innerHTML = li(T.filter(p => p.reiseart === 'mitfahrer' && !p.auto_id).sort((a, b) => (a.wohnort || '').localeCompare(b.wohnort || '', 'de')), p => p.notiz ? `<span class="notiz">${esc(p.notiz)}</span>` : '');
   $('zug').innerHTML = li(T.filter(p => p.reiseart === 'sonstiges').sort(nachName), p => p.notiz ? `<span class="notiz">${esc(p.notiz)}</span>` : '');
   // Züge nach Zugnummer und Ankunftstag gruppieren
   const zg = new Map();
@@ -379,6 +379,23 @@ function leiheDialog(l = {}) {
     l.id && (() => api.loeschen('leihe', l.id)));
 }
 
+function sucheDialog() {
+  const leute = [...S.teilnehmer].filter(p => !p.auto_id && p.reiseart !== 'fahrer').sort(nachName).map(p => [p.id, p.name]);
+  if (!leute.length) { meldung('Melde dich zuerst unter „Anmelden“ an.'); return; }
+  const erst = person(leute[0][0]);
+  dialog('Ich suche eine Mitfahrt',
+    wahl('s-wer', 'Wer?', leute, '') +
+    feld('s-ort', 'Von wo startest du?', erst?.wohnort, 'text', 'placeholder="z. B. München"') +
+    feld('s-an', 'Wann willst du anreisen?', erst?.anreise || cfg.standardAnreise || '', 'date') +
+    feld('s-notiz', 'Notiz (z. B. kann erst ab 16 Uhr, viel Gepäck)', erst?.notiz),
+    async () => {
+      const d = {reiseart: 'mitfahrer', wohnort: leer(wert('s-ort')), anreise: leer(wert('s-an')), notiz: leer(wert('s-notiz'))};
+      if (!d.wohnort) throw {message: 'Bitte deinen Startort eintragen, damit Fahrer aus der Nähe dich finden.'};
+      await api.aendern('teilnehmer', wert('s-wer'), d);
+    });
+  $('s-wer').addEventListener('change', () => { const p = person(wert('s-wer')); $('s-ort').value = p?.wohnort || ''; $('s-notiz').value = p?.notiz || ''; });
+}
+
 const ZUGFELDER = ['zug_nummer', 'zug_von', 'zug_abfahrt', 'zug_bahnhof', 'zug_ankunft', 'rueck_zug_nummer', 'rueck_zug_abfahrt'];
 function zugDialog(p = {}, vorlage = null) {
   const leute = [...S.teilnehmer].sort(nachName).map(x => [x.id, x.name]);
@@ -444,6 +461,7 @@ $('dlg-loeschen').addEventListener('click', async () => {
 $('dlg').addEventListener('close', () => { const b = $('dlg-loeschen'); b.dataset.sicher = ''; b.textContent = 'Löschen'; });
 
 $('neu-person').addEventListener('click', () => personDialog());
+$('neu-suche').addEventListener('click', () => sucheDialog());
 $('neu-auto').addEventListener('click', () => autoDialog());
 $('neu-zug').addEventListener('click', () => zugDialog());
 $('neu-leihe').addEventListener('click', () => leiheDialog());
@@ -484,6 +502,10 @@ document.addEventListener('change', e => {
 });
 
 /* ---------- Anmeldung ---------- */
+const TIPPS = {mitfahrer: 'Du erscheinst dann unter Anreise bei „Sucht noch eine Mitfahrgelegenheit“, und Fahrer können dich in ihr Auto holen.',
+  fahrer: 'Trag danach unter Anreise dein Auto mit freien Plätzen ein.', zug: 'Trag danach unter Anreise deine Zugnummer ein, dann können andere denselben Zug buchen.'};
+function reiseTipp() { $('a-reise-tipp').textContent = TIPPS[document.querySelector('input[name="a-reise"]:checked')?.value] || ''; }
+document.querySelectorAll('input[name="a-reise"]').forEach(r => r.addEventListener('change', reiseTipp));
 const wIds = [1,2,3,4,5].map(i => 'a-w' + i);
 $('a-lernen').addEventListener('change', () => $('a-lernen-feld').hidden = !$('a-lernen').checked);
 $('a-wer').addEventListener('change', () => {
@@ -495,6 +517,9 @@ $('a-wer').addEventListener('change', () => {
   wIds.forEach(id => $(id).value = '');
   $('a-whinweis').hidden = !p.id;
   $('a-gericht').value = '';
+  $('a-ort').value = p.wohnort || '';
+  const rs = document.querySelector(`input[name="a-reise"][value="${['mitfahrer','fahrer','zug'].includes(p.reiseart) ? p.reiseart : 'offen'}"]`); if (rs) rs.checked = true;
+  reiseTipp();
   $('a-senden').textContent = p.id ? 'Änderungen speichern' : 'Anmelden';
 });
 async function gerichtDazu(name, von) {
@@ -510,7 +535,10 @@ $('anm').addEventListener('submit', async e => {
   const id = $('a-wer').value;
   if (!name) { fehler.textContent = 'Bitte deinen Namen eintragen.'; return; }
   if (!id && S.teilnehmer.some(p => norm(p.name) === norm(name))) { fehler.textContent = 'Diesen Namen gibt es schon. Wähle ihn oben aus, um deine Angaben zu ändern.'; return; }
-  const d = {name, sportart: document.querySelector('input[name="a-sport"]:checked')?.value || null, lernen: $('a-lernen').checked,
+  const reise = document.querySelector('input[name="a-reise"]:checked')?.value || 'offen';
+  const alt = person(id);
+  const d = {name, wohnort: leer(wert('a-ort')), reiseart: reise, ...(reise !== 'mitfahrer' && alt?.auto_id ? {auto_id: null} : {}),
+    sportart: document.querySelector('input[name="a-sport"]:checked')?.value || null, lernen: $('a-lernen').checked,
     lernen_notiz: $('a-lernen').checked ? leer(wert('a-lernen-notiz')) : null};
   const wue = wIds.map(wert).filter(Boolean), vl = document.querySelector('input[name="a-vl"]:checked')?.value || '';
   const btn = $('a-senden'); btn.disabled = true;
@@ -518,7 +546,7 @@ $('anm').addEventListener('submit', async e => {
     const tid = id ? (await api.aendern('teilnehmer', id, d), id) : (await api.neu('teilnehmer', {...d, anreise: cfg.standardAnreise || null, abreise: cfg.standardAbreise || null})).id;
     if (!id || wue.length || vl) await api.wuensche(tid, wue, leer(vl));
     await gerichtDazu(wert('a-gericht'), name);
-    $('anm').reset(); $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
+    $('anm').reset(); reiseTipp(); $('a-lernen-feld').hidden = true; $('a-whinweis').hidden = true; $('a-senden').textContent = 'Anmelden';
     await laden();
     meldung(id ? `Gespeichert, ${name}.` : `Danke ${name}, du bist angemeldet!`);
     scrollTo({top: 0, behavior: 'smooth'});
